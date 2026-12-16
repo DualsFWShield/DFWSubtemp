@@ -1,0 +1,11 @@
+node_modules/
+www/
+android/
+dist-android/
+assets/icon-only.png
+assets/icon-foreground.png
+assets/icon-background.png
+assets/icon-monochrome.png
+assets/splash.png
+release.keystore
+*.apk

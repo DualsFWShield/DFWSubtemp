@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <mask id="dfws-mono-cut-dfwsubtemp">
+      <rect width="1024" height="1024" fill="black" />
+      <g fill="white">
+        <path d="M 272,704 V 408 H 324 V 332 H 396 V 262 H 628 V 332 H 700 V 408 H 752 V 704 H 668 V 438 C 668,368 614,322 512,322 C 410,322 356,368 356,438 V 704 Z" />
+        <path d="M 304,768 L 418,620 H 450 L 352,768 Z" />
+        <path d="M 720,768 L 606,620 H 574 L 672,768 Z" />
+      </g>
+      <g fill="black" stroke="black" stroke-width="28" stroke-linejoin="round" stroke-linecap="round">
+        <path d="M 412,394 C 412,368 434,348 462,348 H 562 C 590,348 612,368 612,394 L 648,668 C 652,698 628,724 598,724 H 426 C 396,724 372,698 376,668 Z" />
+      </g>
+    </mask>
+  </defs>
+  <g fill="#FFFFFF" mask="url(#dfws-mono-cut-dfwsubtemp)">
+    <rect width="1024" height="1024" />
+  </g>
+  <g fill="#FFFFFF">
+    <path fill-rule="evenodd" d="M 412,394 C 412,368 434,348 462,348 H 562 C 590,348 612,368 612,394 L 648,668 C 652,698 628,724 598,724 H 426 C 396,724 372,698 376,668 Z M 434,404 L 420,516 C 418,528 428,538 440,538 H 584 C 596,538 606,528 604,516 L 590,404 C 590,392 580,382 568,382 H 456 C 444,382 434,392 434,404 Z M 446,602 A 32,32 0 1,0 446.1,602 Z M 578,602 A 32,32 0 1,0 578.1,602 Z" />
+  </g>
+</svg>

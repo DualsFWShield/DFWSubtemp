@@ -1,0 +1,248 @@
+{
+  "biomes": [
+    {
+      "id": "jungle_metro",
+      "name": "Ruines du Métro",
+      "subtitle": "Grès doré & rails envahis",
+      "skyZenith": [0.08, 0.42, 0.84],
+      "skyHorizon": [0.98, 0.74, 0.42],
+      "fogColor": [0.76, 0.58, 0.40],
+      "sunColor": [1.0, 0.86, 0.34],
+      "stoneColor": [0.92, 0.76, 0.56],
+      "accentColor": [0.16, 0.84, 0.46],
+      "trackColor": [0.4, 0.34, 0.28],
+      "railColor": [0.58, 0.63, 0.7],
+      "trainPrimary": [0.96, 0.6, 0.14],
+      "trainSecondary": [0.18, 0.22, 0.28],
+      "hasCeiling": false,
+      "hasChasm": false,
+      "syncWithDfwsAccent": false
+    },
+    {
+      "id": "catacomb_tunnel",
+      "name": "Catacombes Express",
+      "subtitle": "Tunnel voûté & torches anciennes",
+      "skyZenith": [0.03, 0.04, 0.07],
+      "skyHorizon": [0.22, 0.12, 0.09],
+      "fogColor": [0.11, 0.08, 0.08],
+      "sunColor": [1.0, 0.48, 0.18],
+      "stoneColor": [0.24, 0.22, 0.25],
+      "accentColor": [1.0, 0.45, 0.14],
+      "trackColor": [0.16, 0.16, 0.19],
+      "railColor": [0.64, 0.68, 0.76],
+      "trainPrimary": [0.82, 0.22, 0.24],
+      "trainSecondary": [0.14, 0.15, 0.18],
+      "hasCeiling": true,
+      "hasChasm": false,
+      "syncWithDfwsAccent": false
+    },
+    {
+      "id": "sky_viaduct",
+      "name": "Viaduc Céleste",
+      "subtitle": "Pont crépusculaire & gouffres",
+      "skyZenith": [0.11, 0.07, 0.24],
+      "skyHorizon": [0.78, 0.38, 0.52],
+      "fogColor": [0.36, 0.21, 0.38],
+      "sunColor": [1.0, 0.72, 0.42],
+      "stoneColor": [0.42, 0.36, 0.5],
+      "accentColor": [0.98, 0.74, 0.24],
+      "trackColor": [0.28, 0.24, 0.34],
+      "railColor": [0.86, 0.84, 0.94],
+      "trainPrimary": [0.24, 0.56, 0.95],
+      "trainSecondary": [0.12, 0.16, 0.28],
+      "hasCeiling": false,
+      "hasChasm": true,
+      "syncWithDfwsAccent": false
+    },
+    {
+      "id": "cyber_sanctum",
+      "name": "Sanctuaire DFWS",
+      "subtitle": "Basalte & énergie synchronisée",
+      "skyZenith": [0.02, 0.04, 0.08],
+      "skyHorizon": [0.08, 0.16, 0.22],
+      "fogColor": [0.06, 0.1, 0.14],
+      "sunColor": [0.96, 0.75, 0.15],
+      "stoneColor": [0.16, 0.19, 0.24],
+      "accentColor": [0.96, 0.75, 0.15],
+      "trackColor": [0.12, 0.14, 0.18],
+      "railColor": [0.85, 0.9, 0.96],
+      "trainPrimary": [0.14, 0.78, 0.66],
+      "trainSecondary": [0.1, 0.12, 0.16],
+      "hasCeiling": false,
+      "hasChasm": false,
+      "syncWithDfwsAccent": true
+    }
+  ],
+  "runners": [
+    {
+      "id": "kael",
+      "name": "Kael",
+      "title": "Explorateur du Rail",
+      "description": "Coureur agile équilibré, équipé de la veste dorée du métro antique.",
+      "perkLabel": "Équilibré · Débloqué par défaut",
+      "costCurrency": "coins",
+      "cost": 0,
+      "bodyColor": [0.92, 0.58, 0.14],
+      "trimColor": [0.18, 0.22, 0.3],
+      "visorColor": [0.22, 0.86, 0.94],
+      "bonuses": {}
+    },
+    {
+      "id": "nyx",
+      "name": "Nyx",
+      "title": "Spectre des Tunnels",
+      "description": "Maîtrise les champs magnétiques pour aspirer les reliques plus longtemps.",
+      "perkLabel": "+15 % durée de l'Aimant",
+      "costCurrency": "coins",
+      "cost": 450,
+      "bodyColor": [0.56, 0.28, 0.88],
+      "trimColor": [0.12, 0.12, 0.18],
+      "visorColor": [0.98, 0.34, 0.72],
+      "bonuses": {
+        "magnetDurationMult": 1.15
+      }
+    },
+    {
+      "id": "tarek",
+      "name": "Tarek",
+      "title": "Chasseur d'Idoles",
+      "description": "Attire naturellement les pièces à plus grande distance en plein sprint.",
+      "perkLabel": "+15 % portée de collecte",
+      "costCurrency": "coins",
+      "cost": 900,
+      "bodyColor": [0.12, 0.72, 0.48],
+      "trimColor": [0.88, 0.72, 0.22],
+      "visorColor": [1.0, 0.84, 0.32],
+      "bonuses": {
+        "pickupRadiusMult": 1.15
+      }
+    },
+    {
+      "id": "aegis09",
+      "name": "Aegis-09",
+      "title": "Sentinelle DFWS",
+      "description": "Automate d'élite doté d'un bouclier relique gratuit au départ.",
+      "perkLabel": "+1 Bouclier gratuit par course",
+      "costCurrency": "gems",
+      "cost": 12,
+      "bodyColor": [0.86, 0.9, 0.96],
+      "trimColor": [0.96, 0.64, 0.1],
+      "visorColor": [0.16, 0.94, 0.68],
+      "bonuses": {
+        "freeShield": 1
+      }
+    }
+  ],
+  "boards": [
+    {
+      "id": "rail_board",
+      "name": "Planche Rail-1",
+      "description": "Hoverboard standard robuste pour absorber un impact.",
+      "perkLabel": "Protection 10 s · Choc standard",
+      "costCurrency": "coins",
+      "cost": 0,
+      "primaryColor": [0.96, 0.66, 0.12],
+      "glowColor": [1.0, 0.85, 0.3],
+      "bonuses": {}
+    },
+    {
+      "id": "solar_aegis",
+      "name": "Égide Solaire",
+      "description": "Génère un léger champ d'attraction tant que la planche est active.",
+      "perkLabel": "Aimant léger intégré sur planche",
+      "costCurrency": "coins",
+      "cost": 500,
+      "primaryColor": [0.98, 0.38, 0.16],
+      "glowColor": [1.0, 0.72, 0.22],
+      "bonuses": {
+        "boardMagnet": true
+      }
+    },
+    {
+      "id": "phantom_blade",
+      "name": "Lame Fantôme",
+      "description": "Propulseurs verticaux offrant l'effet Super Baskets tant que vous glissez.",
+      "perkLabel": "Super-saut actif avec la planche",
+      "costCurrency": "coins",
+      "cost": 850,
+      "primaryColor": [0.46, 0.32, 0.96],
+      "glowColor": [0.34, 0.86, 1.0],
+      "bonuses": {
+        "boardSuperJump": true
+      }
+    },
+    {
+      "id": "dfws_core",
+      "name": "DFWS Core",
+      "description": "Planche expérimentale synchronisée à votre thème DFWS avec onde de choc élargie.",
+      "perkLabel": "Onde de choc +35 % · Accent DFWS",
+      "costCurrency": "gems",
+      "cost": 10,
+      "primaryColor": [0.16, 0.86, 0.64],
+      "glowColor": [0.96, 0.75, 0.15],
+      "bonuses": {
+        "shockwaveRadius": 45,
+        "syncWithDfwsAccent": true
+      }
+    }
+  ],
+  "upgrades": [
+    {
+      "id": "magnet",
+      "name": "Aimant à Reliques",
+      "icon": "🧲",
+      "description": "Attire automatiquement toutes les pièces sur les 3 voies.",
+      "maxLevel": 5,
+      "baseDuration": 7.5,
+      "durationPerLevel": 1.6,
+      "costs": [180, 360, 650, 1100, 1800]
+    },
+    {
+      "id": "jetpack",
+      "name": "Jetpack Solaire",
+      "icon": "🚀",
+      "description": "Survole les obstacles et négocie les virages à 90° automatiquement.",
+      "maxLevel": 5,
+      "baseDuration": 6.5,
+      "durationPerLevel": 1.4,
+      "costs": [220, 420, 750, 1250, 2000]
+    },
+    {
+      "id": "sneakers",
+      "name": "Bottes Cinétiques",
+      "icon": "👟",
+      "description": "Sauts surélevés permettant d'atteindre directement les toits de trains.",
+      "maxLevel": 5,
+      "baseDuration": 8.0,
+      "durationPerLevel": 1.6,
+      "costs": [160, 340, 600, 1000, 1650]
+    },
+    {
+      "id": "multiplier",
+      "name": "Prisme ×2",
+      "icon": "✨",
+      "description": "Double temporairement votre multiplicateur de score.",
+      "maxLevel": 5,
+      "baseDuration": 8.5,
+      "durationPerLevel": 1.8,
+      "costs": [200, 380, 700, 1150, 1900]
+    }
+  ],
+  "missions": [
+    { "id": "m_coins_run", "stat": "runCoins", "label": "Collecter {target} pièces en une course", "targets": [40, 85, 150, 240], "mode": "run" },
+    { "id": "m_turns_perfect", "stat": "perfectTurns", "label": "Réussir {target} virages parfaits", "targets": [2, 4, 7, 10], "mode": "total" },
+    { "id": "m_train_jumps", "stat": "trainLands", "label": "Atterrir {target} fois sur un toit de rame", "targets": [3, 6, 12, 20], "mode": "total" },
+    { "id": "m_near_miss", "stat": "nearMisses", "label": "Enchaîner {target} frôlements d'obstacles", "targets": [3, 6, 12, 18], "mode": "total" },
+    { "id": "m_distance_run", "stat": "runDistance", "label": "Parcourir {target} m en une seule course", "targets": [350, 700, 1200, 2000], "mode": "run" },
+    { "id": "m_boards", "stat": "boardsUsed", "label": "Activer {target} fois le Hoverboard", "targets": [1, 3, 6, 10], "mode": "total" },
+    { "id": "m_biomes", "stat": "biomesVisited", "label": "Traverser {target} biomes en une course", "targets": [2, 3, 4, 4], "mode": "run" },
+    { "id": "m_rolls", "stat": "rollsUnder", "label": "Passer {target} fois sous une barrière", "targets": [4, 9, 16, 25], "mode": "total" },
+    { "id": "m_gems", "stat": "gemsCollected", "label": "Ramasser {target} gemmes reliques", "targets": [1, 3, 6, 10], "mode": "total" },
+    { "id": "m_powerups", "stat": "powerupsPicked", "label": "Collecter {target} bonus en course", "targets": [2, 5, 9, 14], "mode": "total" },
+    { "id": "m_score_run", "stat": "runScore", "label": "Atteindre {target} pts en une course", "targets": [4000, 10000, 22000, 45000], "mode": "run" },
+    { "id": "m_turns_total", "stat": "turnsTaken", "label": "Négocier {target} virages à 90°", "targets": [4, 10, 20, 35], "mode": "total" },
+    { "id": "m_fast_drop", "stat": "fastDrops", "label": "Effectuer {target} piqués rapides (Slam)", "targets": [3, 7, 14, 22], "mode": "total" },
+    { "id": "m_fever", "stat": "feversTriggered", "label": "Remplir la jauge Relique {target} fois", "targets": [1, 2, 4, 7], "mode": "total" },
+    { "id": "m_total_coins", "stat": "totalCoinsCollected", "label": "Amasser {target} pièces au total", "targets": [120, 350, 750, 1400], "mode": "total" }
+  ]
+}

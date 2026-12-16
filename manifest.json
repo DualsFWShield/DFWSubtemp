@@ -1,0 +1,24 @@
+{
+  "name": "DFWSubtemp — Temple & Subway 3D Runner",
+  "short_name": "DFWSubtemp",
+  "description": "Mix 3D de Temple Run et Subway Surfers : esquivez les rames express, sautez sur les toits, négociez les virages à 90° et traversez 4 biomes.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0a0a0a",
+  "theme_color": "#0a0a0a",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-monochrome.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "monochrome"
+    }
+  ]
+}

@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html
+  lang="fr"
+  data-dfws-app="dfwsubtemp"
+  data-dfws-default-style="liquid-glass"
+  data-dfws-default-preset="dark-gold"
+>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0a0a">
+  <title>DFWSubtemp — Temple &amp; Subway 3D Runner</title>
+  <meta name="description" content="Mix 3D de Temple Run et Subway Surfers intégré à l'écosystème DFWS : rames express, virages à 90°, hoverboards et 4 biomes.">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="apple-touch-icon" href="./icon.svg">
+  <!-- Synchronous pre-paint DFWS bootstrapper -->
+  <script src="https://ui.dualsfwshield.be/DFWS-Core/js/dfws-bootstrap.js"></script>
+  <link rel="stylesheet" href="https://ui.dualsfwshield.be/DFWS-Core/css/dfws-core.css" crossorigin="anonymous">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body class="dfws-app subtemp-body">
+  <!-- Fullscreen 3D Canvas -->
+  <canvas id="game-canvas" class="game-canvas" aria-label="Scène 3D DFWSubtemp"></canvas>
+
+  <!-- Radial Speed-Lines & Danger Vignette Overlays -->
+  <div id="speed-lines" class="speed-lines" aria-hidden="true"></div>
+  <div id="danger-vignette" class="danger-vignette" aria-hidden="true"></div>
+
+  <!-- Floating Top HUD Bar -->
+  <header class="hud-topbar" data-dfws-glass="topbar" aria-label="Barre supérieure DFWSubtemp">
+    <div class="hud-brand">
+      <img src="./icon.svg" alt="DFWSubtemp" class="hud-logo">
+      <div class="hud-brand-text">
+        <span class="hud-title">DFWSubtemp</span>
+        <span id="hud-biome" class="hud-biome">Ruines du Métro</span>
+      </div>
+      <span id="hud-mult" class="dfws-badge dfws-badge--accent hud-mono">×1</span>
+    </div>
+
+    <div id="hud-score-cluster" class="hud-score-cluster" hidden>
+      <div class="hud-stat">
+        <span class="hud-stat-label">Score</span>
+        <strong id="hud-score" class="hud-mono">0</strong>
+      </div>
+      <div class="hud-stat">
+        <span class="hud-stat-label">Dist.</span>
+        <strong id="hud-distance" class="hud-mono">0 m</strong>
+      </div>
+      <div class="hud-stat">
+        <span class="hud-stat-label">Pièces</span>
+        <strong id="hud-coins" class="hud-mono">0</strong>
+      </div>
+    </div>
+
+    <div class="hud-actions">
+      <button id="btn-pause" type="button" class="dfws-btn dfws-btn--ghost dfws-btn--icon" title="Pause (P)" aria-label="Pause" hidden>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <rect x="6" y="4" width="4.5" height="16" rx="1.2"/>
+          <rect x="13.5" y="4" width="4.5" height="16" rx="1.2"/>
+        </svg>
+      </button>
+      <button id="btn-appearance" type="button" class="dfws-btn dfws-btn--ghost dfws-btn--icon" title="Apparence DFWS" aria-label="Apparence DFWS">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/>
+          <circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/>
+          <circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/>
+          <circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/>
+          <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/>
+        </svg>
+      </button>
+      <button id="btn-switcher" type="button" class="dfws-btn dfws-btn--ghost dfws-btn--icon" title="Apps DFWS" aria-label="Ouvrir l'App Switcher DFWS"></button>
+    </div>
+  </header>
+
+  <!-- In-Run Layer -->
+  <div id="inrun-layer" class="inrun-layer" hidden>
+    <div id="mobile-biome-pill" class="mobile-biome-pill">Ruines du Métro</div>
+
+    <div id="turn-banner" class="turn-banner" hidden role="status" aria-live="polite">
+      <span id="turn-banner-text">← VIRAGE À GAUCHE</span>
+    </div>
+
+    <div id="powerup-strip" class="powerup-strip" aria-live="polite">
+      <div id="pu-magnet" class="powerup-chip" hidden>
+        <svg class="ui-ico ui-ico--accent" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M6 15a6 6 0 1 0 12 0V4h-4v11a2 2 0 1 1-4 0V4H6z"/></svg>
+        <span>Aimant</span>
+        <div class="powerup-bar-track"><div id="pu-magnet-fill" class="powerup-bar-fill"></div></div>
+        <span id="pu-magnet-time" class="hud-mono">0.0s</span>
+      </div>
+      <div id="pu-jetpack" class="powerup-chip" hidden>
+        <svg class="ui-ico ui-ico--accent" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="M12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/></svg>
+        <span>Jetpack</span>
+        <div class="powerup-bar-track"><div id="pu-jetpack-fill" class="powerup-bar-fill"></div></div>
+        <span id="pu-jetpack-time" class="hud-mono">0.0s</span>
+      </div>
+      <div id="pu-sneakers" class="powerup-chip" hidden>
+        <svg class="ui-ico ui-ico--accent" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+        <span>Bottes</span>
+        <div class="powerup-bar-track"><div id="pu-sneakers-fill" class="powerup-bar-fill"></div></div>
+        <span id="pu-sneakers-time" class="hud-mono">0.0s</span>
+      </div>
+      <div id="pu-multiplier" class="powerup-chip" hidden>
+        <svg class="ui-ico ui-ico--accent" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        <span>Prisme ×2</span>
+        <div class="powerup-bar-track"><div id="pu-multiplier-fill" class="powerup-bar-fill"></div></div>
+        <span id="pu-multiplier-time" class="hud-mono">0.0s</span>
+      </div>
+    </div>
+
+    <div id="popup-stack" class="popup-stack" aria-hidden="true"></div>
+
+    <div class="inrun-bottom-controls">
+      <button id="btn-hoverboard" type="button" class="hoverboard-btn" aria-label="Activer Hoverboard (Espace ou Double-Tap)">
+        <span class="hoverboard-icon-wrap" aria-hidden="true">
+          <svg class="ui-ico ui-ico--accent" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18l-2 4H5l-2-4z"/><path d="M7 16v2"/><path d="M17 16v2"/></svg>
+        </span>
+        <span class="hoverboard-meta">
+          <span class="hoverboard-title">Hoverboard</span>
+          <span id="hoverboard-stock" class="hud-mono">3 dispo</span>
+          <span id="hoverboard-timer-track" class="hoverboard-timer-track" hidden>
+            <span id="hoverboard-timer-fill" class="hoverboard-timer-fill"></span>
+          </span>
+        </span>
+        <span class="relic-meter">
+          <span class="relic-label">Relique</span>
+          <span id="relic-pct" class="relic-pct hud-mono">0%</span>
+          <span class="relic-track" title="Jauge Relique">
+            <span id="relic-fill" class="relic-fill"></span>
+          </span>
+        </span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Scenic Main Menu (Heroic 3/4 Runner Fully Visible in Center) -->
+  <section id="overlay-menu" class="menu-scenic-layer" aria-label="Menu principal DFWSubtemp">
+    <div class="menu-top-banner overlay-card dfws-card">
+      <div class="menu-runner-pill">
+        <span class="dfws-card-eyebrow">Coureur Actif</span>
+        <strong id="menu-runner-name" class="menu-runner-name">Kael · Planche Rail-1</strong>
+      </div>
+      <div class="wallet-strip-compact">
+        <span class="wallet-chip" title="Pièces">
+          <svg class="ui-ico ui-ico--accent" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5" fill="none" stroke="var(--dfws-bg)" stroke-width="2"/></svg>
+          <strong id="menu-coins" class="hud-mono">0</strong>
+        </span>
+        <span class="wallet-chip" title="Gemmes">
+          <svg class="ui-ico ui-ico--info" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="12 2 21 9 12 22 3 9"/></svg>
+          <strong id="menu-gems" class="hud-mono">0</strong>
+        </span>
+        <span class="wallet-chip" title="Hoverboards">
+          <svg class="ui-ico ui-ico--accent" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M3 12h18l-2 4H5l-2-4z"/></svg>
+          <strong id="menu-boards" class="hud-mono">0</strong>
+        </span>
+        <span class="wallet-chip" title="Record">
+          <svg class="ui-ico ui-ico--accent" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M6 9H4a2 2 0 0 1-2-2V5h4"/><path d="M18 9h2a2 2 0 0 0 2-2V5h-4"/><path d="M6 4h12v7a6 6 0 0 1-12 0V4z"/><path d="M12 17v4"/><path d="M8 21h8"/></svg>
+          <strong id="menu-best" class="hud-mono">0</strong>
+        </span>
+      </div>
+    </div>
+
+    <div class="menu-bottom-dock overlay-card dfws-card">
+      <button id="btn-play" type="button" class="dfws-btn dfws-btn--primary play-cta-btn">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+        <span>JOUER</span>
+      </button>
+
+      <div class="menu-nav-grid">
+        <button id="btn-open-shop" type="button" class="dfws-btn dfws-btn--secondary">
+          <svg class="ui-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
+          <span>Boutique</span>
+        </button>
+        <button id="btn-open-missions" type="button" class="dfws-btn dfws-btn--secondary">
+          <svg class="ui-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
+          <span>Missions</span>
+        </button>
+        <button id="btn-open-records" type="button" class="dfws-btn dfws-btn--secondary">
+          <svg class="ui-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+          <span>Profil</span>
+        </button>
+      </div>
+
+      <p class="controls-hint">
+        <span class="kbd-only">←/→ ou Q/D (Voie &amp; Virage 90°) · ↑/Z (Saut) · ↓/S (Roulade/Slam) · Espace / Double-Tap (Hoverboard)</span>
+        <span class="touch-only">Glisser ←/→ (Voie &amp; Virage 90°) · ↑ (Saut) · ↓ (Roulade/Slam) · Double-Tap (Hoverboard)</span>
+      </p>
+    </div>
+  </section>
+
+  <!-- Shop Overlay (Right-Anchored on Desktop for Live 3D Runner Preview on Left!) -->
+  <section id="overlay-shop" class="overlay-backdrop overlay-backdrop--shop" hidden aria-label="Boutique DFWSubtemp">
+    <div class="overlay-card overlay-card--shop dfws-card">
+      <div class="modal-head">
+        <div>
+          <span class="dfws-card-eyebrow">Équipement &amp; Améliorations</span>
+          <h2 class="dfws-card-title">Boutique</h2>
+        </div>
+        <div class="modal-head-right">
+          <span class="dfws-badge dfws-badge--accent hud-mono" id="shop-wallet">0 · 0</span>
+          <button type="button" class="dfws-btn dfws-btn--ghost dfws-btn--sm" data-close-overlay="overlay-shop">Fermer</button>
+        </div>
+      </div>
+
+      <div id="shop-tabs" class="dfws-segmented" role="tablist" data-dfws-pill-bar>
+        <button type="button" class="dfws-segmented-btn is-active" data-shop-tab="runners" role="tab" aria-selected="true">Coureurs</button>
+        <button type="button" class="dfws-segmented-btn" data-shop-tab="boards" role="tab" aria-selected="false">Hoverboards</button>
+        <button type="button" class="dfws-segmented-btn" data-shop-tab="upgrades" role="tab" aria-selected="false">Bonus &amp; Pack</button>
+      </div>
+
+      <div id="shop-grid" class="shop-grid"></div>
+    </div>
+  </section>
+
+  <!-- Missions Overlay -->
+  <section id="overlay-missions" class="overlay-backdrop" hidden aria-label="Missions DFWSubtemp">
+    <div class="overlay-card dfws-card" data-dfws-glass="modal">
+      <div class="modal-head">
+        <div>
+          <span class="dfws-card-eyebrow">Multiplicateur Permanent</span>
+          <h2 class="dfws-card-title">Missions (<span id="missions-mult-label" class="hud-mono">×1</span>)</h2>
+        </div>
+        <button type="button" class="dfws-btn dfws-btn--ghost dfws-btn--sm" data-close-overlay="overlay-missions">Fermer</button>
+      </div>
+      <p class="modal-desc">Complétez les 3 missions actives pour augmenter définitivement votre multiplicateur de score (jusqu'à ×30).</p>
+      <div id="missions-list" class="missions-list"></div>
+    </div>
+  </section>
+
+  <!-- Profile, Records & Settings Overlay -->
+  <section id="overlay-records" class="overlay-backdrop" hidden aria-label="Profil, records et options">
+    <div class="overlay-card dfws-card" data-dfws-glass="modal">
+      <div class="modal-head">
+        <div>
+          <span class="dfws-card-eyebrow">Profil, Audio &amp; Sauvegarde</span>
+          <h2 class="dfws-card-title">Profil &amp; Records</h2>
+        </div>
+        <button type="button" class="dfws-btn dfws-btn--ghost dfws-btn--sm" data-close-overlay="overlay-records">Fermer</button>
+      </div>
+
+      <div id="records-stats" class="records-stats"></div>
+
+      <div class="prefs-list">
+        <label class="pref-row">
+          <span>Effets sonores (SFX)</span>
+          <input id="pref-sfx" type="checkbox" class="dfws-toggle" checked>
+        </label>
+        <label class="pref-row">
+          <span>Groove musical dynamique</span>
+          <input id="pref-music" type="checkbox" class="dfws-toggle" checked>
+        </label>
+        <label class="pref-row">
+          <span>Vibrations haptiques</span>
+          <input id="pref-haptics" type="checkbox" class="dfws-toggle" checked>
+        </label>
+        <label class="pref-row">
+          <span>Inclinaison dynamique caméra</span>
+          <input id="pref-tilt" type="checkbox" class="dfws-toggle" checked>
+        </label>
+      </div>
+
+      <div class="save-actions">
+        <button id="btn-export-save" type="button" class="dfws-btn dfws-btn--secondary dfws-btn--sm">Exporter JSON</button>
+        <label class="dfws-btn dfws-btn--secondary dfws-btn--sm file-label">
+          <span>Importer JSON</span>
+          <input id="input-import-save" type="file" accept=".json,application/json" hidden>
+        </label>
+      </div>
+    </div>
+  </section>
+
+  <!-- Pause Overlay -->
+  <section id="overlay-pause" class="overlay-backdrop" hidden aria-label="Jeu en pause">
+    <div class="overlay-card overlay-card--compact dfws-card" data-dfws-glass="modal">
+      <span class="dfws-card-eyebrow">Course suspendue</span>
+      <h2 class="dfws-card-title">Pause</h2>
+      <div class="prefs-list">
+        <label class="pref-row">
+          <span>Effets sonores (SFX)</span>
+          <input id="pause-sfx" type="checkbox" class="dfws-toggle" checked>
+        </label>
+        <label class="pref-row">
+          <span>Musique dynamique</span>
+          <input id="pause-music" type="checkbox" class="dfws-toggle" checked>
+        </label>
+      </div>
+      <div class="stack-actions">
+        <button id="btn-resume" type="button" class="dfws-btn dfws-btn--primary">Reprendre</button>
+        <button id="btn-restart-pause" type="button" class="dfws-btn dfws-btn--secondary">Recommencer</button>
+        <button id="btn-quit-menu" type="button" class="dfws-btn dfws-btn--ghost">Menu Principal</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Revive ("Sauvetage Relique") Overlay -->
+  <section id="overlay-revive" class="overlay-backdrop" hidden aria-label="Sauvetage Relique">
+    <div class="overlay-card overlay-card--compact dfws-card" data-dfws-glass="modal">
+      <span class="dfws-card-eyebrow">Solde : <span id="revive-gems-balance" class="hud-mono">0</span> gemmes</span>
+      <h2 class="dfws-card-title">Sauvetage Relique ?</h2>
+      <p id="revive-countdown" class="revive-countdown hud-mono">4.0 s</p>
+      <div class="mission-bar"><div id="revive-bar-fill" class="mission-bar-fill"></div></div>
+      <div class="stack-actions">
+        <button id="btn-revive-confirm" type="button" class="dfws-btn dfws-btn--primary">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="12 2 21 9 12 22 3 9"/></svg>
+          <span>Continuer (<span id="revive-cost-label">1</span>)</span>
+        </button>
+        <button id="btn-revive-skip" type="button" class="dfws-btn dfws-btn--ghost">Terminer la course</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Game Over Overlay -->
+  <section id="overlay-gameover" class="overlay-backdrop" hidden aria-label="Fin de course">
+    <div class="overlay-card dfws-card" data-dfws-glass="modal">
+      <div class="modal-head modal-head--stack-mobile">
+        <div>
+          <span id="gameover-reason" class="dfws-card-eyebrow">Fin de course</span>
+          <h2 class="dfws-card-title">Bilan de la Course</h2>
+        </div>
+        <span id="gameover-record-badge" class="dfws-badge dfws-badge--accent" hidden>NOUVEAU RECORD !</span>
+      </div>
+
+      <div class="records-stats">
+        <div class="stat-box">
+          <span class="stat-box-label">Score Final</span>
+          <strong id="go-score" class="hud-mono">0</strong>
+        </div>
+        <div class="stat-box">
+          <span class="stat-box-label">Distance</span>
+          <strong id="go-distance" class="hud-mono">0 m</strong>
+        </div>
+        <div class="stat-box">
+          <span class="stat-box-label">Pièces</span>
+          <strong id="go-coins" class="hud-mono">0</strong>
+        </div>
+        <div class="stat-box">
+          <span class="stat-box-label">Gemmes</span>
+          <strong id="go-gems" class="hud-mono">0</strong>
+        </div>
+        <div class="stat-box">
+          <span class="stat-box-label">Virages Parfaits</span>
+          <strong id="go-turns" class="hud-mono">0</strong>
+        </div>
+        <div class="stat-box">
+          <span class="stat-box-label">Frôlements Max</span>
+          <strong id="go-nearmiss" class="hud-mono">×0</strong>
+        </div>
+      </div>
+
+      <div id="go-missions-strip" class="go-missions-strip" aria-label="Progression des missions actives"></div>
+
+      <div class="stack-actions">
+        <button id="btn-play-again" type="button" class="dfws-btn dfws-btn--primary">Rejouer<span class="kbd-only"> (Espace)</span></button>
+        <div class="go-secondary-row">
+          <button id="btn-go-shop" type="button" class="dfws-btn dfws-btn--secondary">Boutique</button>
+          <button id="btn-go-menu" type="button" class="dfws-btn dfws-btn--secondary">Menu Principal</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
