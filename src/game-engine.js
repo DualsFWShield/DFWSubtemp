@@ -4,9 +4,12 @@ import { clamp, lerp } from './math3d.js';
 
 const GRAVITY = -36;
 const BASE_JUMP_VEL = 13.8;
-const SUPER_JUMP_VEL = 18.2;
+const SUPER_JUMP_VEL = 16.6;
 const FAST_DROP_VEL = -34;
 const TRAIN_TOP_Y = 2.85;
+const JETPACK_FLY_Y = 4.9;
+const MAX_PLAYER_Y_CEILING = 7.4;
+const MAX_PLAYER_Y_OPEN = 8.2;
 
 export class GameEngine {
   constructor({ gameData, store, audio, haptics, renderer, onStateChange, onEvent }) {
@@ -619,7 +622,7 @@ export class GameEngine {
     this.player.groundSlopePitch = support.slopePitch;
 
     if (this.jetpackTimer > 0) {
-      this.player.y = lerp(this.player.y, 5.4, clamp(dt * 6, 0, 1));
+      this.player.y = lerp(this.player.y, JETPACK_FLY_Y, clamp(dt * 6, 0, 1));
       this.player.vy = 0;
       this.player.grounded = false;
       this.renderer.spawnParticles(this.player.x - 0.14, this.player.y + 0.6, 0.34, [1.0, 0.52, 0.12], 1, 0.9, 0.25, 7);
@@ -653,6 +656,12 @@ export class GameEngine {
       const prevY = this.player.y;
       this.player.vy += GRAVITY * dt;
       this.player.y += this.player.vy * dt;
+
+      const maxPlayerY = this.currentBiome.hasCeiling ? MAX_PLAYER_Y_CEILING : MAX_PLAYER_Y_OPEN;
+      if (this.player.y > maxPlayerY) {
+        this.player.y = maxPlayerY;
+        if (this.player.vy > 0) this.player.vy = 0;
+      }
 
       // High-speed continuous ramp & train-roof landing (block lateral ramp teleportation at any height)
       const sideRampClip =
@@ -873,6 +882,9 @@ export class GameEngine {
     this.worldHeading += dir * 90;
     this.cameraTurnYaw = dir === -1 ? Math.PI * 0.28 : -Math.PI * 0.28;
     const intersectionChunkId = this.track.resetAfterTurn(this.biomeIndex);
+    if (this.jetpackTimer > 0.8) {
+      this.track.spawnJetpackCoinHighway(-22, Math.round(this.jetpackTimer * this.speed * 0.72));
+    }
     this.rearBranch = { side: dir, chunkId: intersectionChunkId, z: 0, timer: 1.1 };
 
     const nextLane = clamp(this.player.lane, -1, 1);

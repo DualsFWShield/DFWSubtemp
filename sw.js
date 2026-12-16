@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dfwsubtemp-v12';
+const CACHE_NAME = 'dfwsubtemp-v14';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -13,12 +13,42 @@ const CORE_ASSETS = [
   './src/haptics.js',
   './src/math3d.js',
   './src/meshes.js',
+  './src/glb-loader.js',
   './src/textures.js',
   './src/renderer3d.js',
   './src/track-generator.js',
   './src/game-engine.js',
   './src/ui.js',
-  './src/main.js'
+  './src/main.js',
+  './assets/textures/sandstone_diff.jpg',
+  './assets/textures/sandstone_nor.jpg',
+  './assets/textures/castle_brick_diff.jpg',
+  './assets/textures/castle_brick_nor.jpg',
+  './assets/textures/gravel_diff.jpg',
+  './assets/textures/gravel_nor.jpg',
+  './assets/textures/metal_plate_diff.jpg',
+  './assets/textures/metal_plate_nor.jpg',
+  './assets/textures/corrugated_iron_diff.jpg',
+  './assets/textures/corrugated_iron_nor.jpg',
+  './assets/models/train-subway-a.glb',
+  './assets/models/train-subway-b.glb',
+  './assets/models/train-bullet-a.glb',
+  './assets/models/train-bullet-b.glb',
+  './assets/models/construction-barrier.glb',
+  './assets/models/column-large.glb',
+  './assets/models/fire-basket.glb',
+  './assets/models/palm-detailed-bend.glb',
+  './assets/models/coin-gold.glb',
+  './assets/models/jewel.glb',
+  './assets/models/skateboard.glb',
+  './assets/models/wall-pillar.glb',
+  './assets/models/train-colormap.png',
+  './assets/models/city-roads-colormap.png',
+  './assets/models/graveyard-colormap.png',
+  './assets/models/pirate-colormap.png',
+  './assets/models/platformer-colormap.png',
+  './assets/models/mini-skate-colormap.png',
+  './assets/models/space-station-colormap.png'
 ];
 
 const OPTIONAL_EXTERNAL_ASSETS = [

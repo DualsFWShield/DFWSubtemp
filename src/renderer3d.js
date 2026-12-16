@@ -1,5 +1,6 @@
 import { createMat4, perspective, lookAt, composeTRS, multiplyMat4, clamp, lerpColor } from './math3d.js';
-import { createProceduralTextures } from './textures.js';
+import { createProceduralTextures, loadImageTexture, loadExternalPbrTextures } from './textures.js';
+import { loadGlbMesh } from './glb-loader.js';
 import {
   buildBoxGeometry,
   buildBeveledBoxGeometry,
@@ -182,10 +183,42 @@ void main() {
 }
 `;
 
-const WORLD_FS = `
-precision mediump float;
+function createWorldFragmentShader(hasDerivatives) {
+  const extHeader = hasDerivatives ? '#extension GL_OES_standard_derivatives : enable\n' : '';
+  const perturbFn = hasDerivatives
+    ? `
+vec3 perturbNormal(vec3 N, vec2 uv, vec3 mapN) {
+  vec3 dp1 = dFdx(vWorldPos);
+  vec3 dp2 = dFdy(vWorldPos);
+  vec2 duv1 = dFdx(uv);
+  vec2 duv2 = dFdy(uv);
+  vec3 dp2perp = cross(dp2, N);
+  vec3 dp1perp = cross(N, dp1);
+  vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+  vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+  float maxLenSq = max(dot(T, T), dot(B, B));
+  if (maxLenSq < 0.00001) return N;
+  float invmax = inversesqrt(maxLenSq);
+  mat3 TBN = mat3(T * invmax, B * invmax, N);
+  return normalize(TBN * mapN);
+}
+`
+    : '';
+  const perturbApply = hasDerivatives
+    ? `
+  if (uNormalStrength > 0.01) {
+    vec3 mapN = texture2D(uNormalTex, vUv).xyz * 2.0 - 1.0;
+    mapN.xy *= uNormalStrength;
+    n = perturbNormal(n, vUv, mapN);
+  }
+`
+    : '';
+
+  return `${extHeader}precision mediump float;
 
 uniform sampler2D uTex;
+uniform sampler2D uNormalTex;
+uniform float uNormalStrength;
 uniform vec3 uTint;
 uniform vec3 uEmissive;
 uniform vec3 uFogColor;
@@ -214,13 +247,14 @@ vec3 calcPointLight(vec3 pPos, vec3 pCol, vec3 wPos, vec3 n) {
   float ndl = max(dot(n, normalize(toL)), 0.0) * 0.65 + 0.35;
   return pCol * att * ndl;
 }
-
+${perturbFn}
 void main() {
   vec4 texel = texture2D(uTex, vUv);
   float alpha = texel.a * uAlpha;
   if (alpha < 0.02) discard;
 
   vec3 n = normalize(vNormal);
+${perturbApply}
   vec3 lightDir = normalize(vec3(0.45, 0.85, 0.35));
   vec3 viewDir = normalize(uCameraPos - vWorldPos);
 
@@ -243,6 +277,7 @@ void main() {
   gl_FragColor = vec4(finalCol, alpha);
 }
 `;
+}
 
 const PARTICLE_VS = `
 attribute vec3 aPos;
@@ -338,9 +373,10 @@ export class Renderer3D {
 
     this.gl = gl;
     this.isWebGL = true;
+    this.hasDerivatives = Boolean(gl.getExtension('OES_standard_derivatives'));
 
     this.skyProg = createProgram(gl, SKY_VS, SKY_FS);
-    this.worldProg = createProgram(gl, WORLD_VS, WORLD_FS);
+    this.worldProg = createProgram(gl, WORLD_VS, createWorldFragmentShader(this.hasDerivatives));
     this.particleProg = createProgram(gl, PARTICLE_VS, PARTICLE_FS);
 
     this.skyQuadBuf = gl.createBuffer();
@@ -367,6 +403,12 @@ export class Renderer3D {
     };
 
     this.textures = createProceduralTextures(gl);
+    this.normalMapByTex = new Map();
+    loadExternalPbrTextures(gl, this.textures, this.normalMapByTex);
+
+    this.extModels = {};
+    this.extTextures = {};
+    this._loadExternalModels();
 
     this.particlePosBuf = gl.createBuffer();
     this.particleColBuf = gl.createBuffer();
@@ -396,6 +438,8 @@ export class Renderer3D {
       uCurveY: gl.getUniformLocation(this.worldProg, 'uCurveY'),
       uUvScale: gl.getUniformLocation(this.worldProg, 'uUvScale'),
       uTex: gl.getUniformLocation(this.worldProg, 'uTex'),
+      uNormalTex: gl.getUniformLocation(this.worldProg, 'uNormalTex'),
+      uNormalStrength: gl.getUniformLocation(this.worldProg, 'uNormalStrength'),
       uTint: gl.getUniformLocation(this.worldProg, 'uTint'),
       uEmissive: gl.getUniformLocation(this.worldProg, 'uEmissive'),
       uFogColor: gl.getUniformLocation(this.worldProg, 'uFogColor'),
@@ -437,6 +481,44 @@ export class Renderer3D {
     this.resize();
   }
 
+  _loadExternalModels() {
+    const gl = this.gl;
+    this.extTextures = {
+      train: loadImageTexture(gl, './assets/models/train-colormap.png'),
+      cityRoads: loadImageTexture(gl, './assets/models/city-roads-colormap.png'),
+      graveyard: loadImageTexture(gl, './assets/models/graveyard-colormap.png'),
+      pirate: loadImageTexture(gl, './assets/models/pirate-colormap.png'),
+      platformer: loadImageTexture(gl, './assets/models/platformer-colormap.png'),
+      miniSkate: loadImageTexture(gl, './assets/models/mini-skate-colormap.png'),
+      spaceStation: loadImageTexture(gl, './assets/models/space-station-colormap.png')
+    };
+
+    const specs = [
+      ['trainSubwayA', './assets/models/train-subway-a.glb', { normalizeMode: 'groundStretch' }],
+      ['trainSubwayB', './assets/models/train-subway-b.glb', { normalizeMode: 'groundStretch' }],
+      ['trainBulletA', './assets/models/train-bullet-a.glb', { normalizeMode: 'groundStretch' }],
+      ['trainBulletB', './assets/models/train-bullet-b.glb', { normalizeMode: 'groundStretch' }],
+      ['constructionBarrier', './assets/models/construction-barrier.glb', { normalizeMode: 'groundStretch' }],
+      ['columnLarge', './assets/models/column-large.glb', { normalizeMode: 'groundStretch' }],
+      ['fireBasket', './assets/models/fire-basket.glb', { normalizeMode: 'groundCenterUniform' }],
+      ['palmBend', './assets/models/palm-detailed-bend.glb', { normalizeMode: 'groundOriginUniform' }],
+      ['coinGold', './assets/models/coin-gold.glb', { normalizeMode: 'centerUniform' }],
+      ['jewel', './assets/models/jewel.glb', { normalizeMode: 'centerUniform' }],
+      ['skateboard', './assets/models/skateboard.glb', { normalizeMode: 'groundStretch' }],
+      ['cyberPillar', './assets/models/wall-pillar.glb', { normalizeMode: 'groundStretch' }]
+    ];
+
+    this.assetsReadyPromise = Promise.allSettled(
+      specs.map(([key, url, opts]) =>
+        loadGlbMesh(url, opts)
+          .then((data) => {
+            this.extModels[key] = uploadMesh(gl, data);
+          })
+          .catch(() => {})
+      )
+    );
+  }
+
   setThemeInfo({ perfMode, reducedMotion, accentRgb }) {
     this.perfMode = perfMode || 'auto';
     this.reducedMotion = Boolean(reducedMotion);
@@ -444,6 +526,44 @@ export class Renderer3D {
       this.dfwsAccent = accentRgb;
     }
     this.resize();
+  }
+
+  _loadExternalModels() {
+    const gl = this.gl;
+    this.extTextures = {
+      train: loadImageTexture(gl, './assets/models/train-colormap.png'),
+      cityRoads: loadImageTexture(gl, './assets/models/city-roads-colormap.png'),
+      graveyard: loadImageTexture(gl, './assets/models/graveyard-colormap.png'),
+      pirate: loadImageTexture(gl, './assets/models/pirate-colormap.png'),
+      platformer: loadImageTexture(gl, './assets/models/platformer-colormap.png'),
+      miniSkate: loadImageTexture(gl, './assets/models/mini-skate-colormap.png'),
+      spaceStation: loadImageTexture(gl, './assets/models/space-station-colormap.png')
+    };
+
+    const specs = [
+      ['trainSubwayA', './assets/models/train-subway-a.glb', { normalizeMode: 'groundStretch' }],
+      ['trainSubwayB', './assets/models/train-subway-b.glb', { normalizeMode: 'groundStretch' }],
+      ['trainBulletA', './assets/models/train-bullet-a.glb', { normalizeMode: 'groundStretch' }],
+      ['trainBulletB', './assets/models/train-bullet-b.glb', { normalizeMode: 'groundStretch' }],
+      ['constructionBarrier', './assets/models/construction-barrier.glb', { normalizeMode: 'groundStretch' }],
+      ['columnLarge', './assets/models/column-large.glb', { normalizeMode: 'groundStretch' }],
+      ['fireBasket', './assets/models/fire-basket.glb', { normalizeMode: 'groundCenterUniform' }],
+      ['palmBend', './assets/models/palm-detailed-bend.glb', { normalizeMode: 'groundOriginUniform' }],
+      ['coinGold', './assets/models/coin-gold.glb', { normalizeMode: 'centerUniform' }],
+      ['jewel', './assets/models/jewel.glb', { normalizeMode: 'centerUniform' }],
+      ['skateboard', './assets/models/skateboard.glb', { normalizeMode: 'groundStretch' }],
+      ['cyberPillar', './assets/models/wall-pillar.glb', { normalizeMode: 'groundStretch' }]
+    ];
+
+    this.assetsReadyPromise = Promise.allSettled(
+      specs.map(([key, url, opts]) =>
+        loadGlbMesh(url, opts)
+          .then((data) => {
+            this.extModels[key] = uploadMesh(gl, data);
+          })
+          .catch(() => {})
+      )
+    );
   }
 
   resize() {
@@ -546,6 +666,15 @@ export class Renderer3D {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.uniform1i(loc.uTex, 0);
+
+    if (this.hasDerivatives && this.normalMapByTex && this.normalMapByTex.has(tex)) {
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.normalMapByTex.get(tex));
+      gl.uniform1i(loc.uNormalTex, 1);
+      gl.uniform1f(loc.uNormalStrength, 0.72);
+    } else {
+      gl.uniform1f(loc.uNormalStrength, 0.0);
+    }
 
     this._bindMesh(mesh);
     gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
@@ -700,11 +829,14 @@ export class Renderer3D {
       if (!scene.rearBranch && Math.abs(yaw) > 0.05) {
         camX = clamp(camX, -3.6, 3.6);
       }
-      camY = Math.max(3.35, scene.player.y + 3.85) + sy;
+      const heightT = clamp((scene.player.y - 1.5) / 4.5, 0, 1);
+      const camOffsetY = 3.85 - heightT * 1.15;
+      const maxCamY = biome.hasCeiling ? 8.8 : 9.1;
+      camY = clamp(Math.max(3.35, scene.player.y + camOffsetY), 3.35, maxCamY) + sy;
       camZ = Math.cos(yaw) * distBack;
       this.activeCamZ = camZ;
       const targetX = scene.player.x * 0.62 + Math.sin(yaw) * 12;
-      const targetY = Math.max(1.15, scene.player.y + 1.4);
+      const targetY = Math.max(1.15, scene.player.y + 1.4 - heightT * 0.35);
       const targetZ = -Math.cos(yaw) * 12;
       const roll = this.reducedMotion ? 0 : scene.cameraRoll || 0;
       lookAt(this.viewMat, camX, camY, camZ, targetX, targetY, targetZ, Math.sin(roll), Math.cos(roll), 0);
@@ -897,8 +1029,21 @@ export class Renderer3D {
     for (const side of [-1, 1]) {
       const sx = side * 8.4;
       if (biome.id === 'jungle_metro') {
-        // Curved palm trunk (fronds rendered in sorted alpha-blend pass)
-        this._drawMesh(this.meshes.capsule, this.textures.solid, sx, 2.2, cz, 0, 0, side * -0.14, 0.46, 5.2, 0.46, [0.46, 0.3, 0.16]);
+        if (this.extModels.palmBend && this.extTextures.pirate) {
+          this._drawMesh(
+            this.extModels.palmBend,
+            this.extTextures.pirate,
+            side * 7.8, 0, cz,
+            0, side > 0 ? 0 : Math.PI, 0,
+            6.6, 6.6, 6.6,
+            [1.04, 1.04, 1.0],
+            [0, 0, 0],
+            1, 1, 1, 0.14, 16, 0.08
+          );
+        } else {
+          // Curved palm trunk (fronds rendered in sorted alpha-blend pass)
+          this._drawMesh(this.meshes.capsule, this.textures.solid, sx, 2.2, cz, 0, 0, side * -0.14, 0.46, 5.2, 0.46, [0.46, 0.3, 0.16]);
+        }
 
         // Tall stepped temple ruin tower rising clearly above walls
         this._drawMesh(this.meshes.bevelBox, this.textures.templeStone, side * 12.6, 2.4, cz - 4, 0, 0, 0, 4.0, 6.8, 4.0, this.activeStoneColor, [0, 0, 0], 1.2, 1.8);
@@ -907,7 +1052,20 @@ export class Renderer3D {
         this._drawMesh(this.meshes.sphere, this.textures.solid, sx * 1.15, -4.6, cz, 0, 0, 0, 6.2, 2.2, 7.5, [0.92, 0.78, 0.88]);
         this._drawMesh(this.meshes.bevelBox, this.textures.templeStone, sx, 2.4, cz, 0, 0, 0, 1.4, 6.5, 1.4, this.activeStoneColor, [0, 0, 0], 0.5, 2.2);
       } else if (biome.id === 'cyber_sanctum') {
-        this._drawMesh(this.meshes.bevelBox, this.textures.cyberGrid, sx, 2.8, cz, 0, 0, 0, 1.6, 8.2, 1.8, [0.14, 0.18, 0.24]);
+        if (this.extModels.cyberPillar && this.extTextures.spaceStation) {
+          this._drawMesh(
+            this.extModels.cyberPillar,
+            this.extTextures.spaceStation,
+            sx, 0, cz,
+            0, side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5, 0,
+            2.2, 8.4, 1.9,
+            [0.35, 0.42, 0.52],
+            [0, 0, 0],
+            1, 1, 1, 0.3, 28, 0.15
+          );
+        } else {
+          this._drawMesh(this.meshes.bevelBox, this.textures.cyberGrid, sx, 2.8, cz, 0, 0, 0, 1.6, 8.2, 1.8, [0.14, 0.18, 0.24]);
+        }
         this._drawMesh(this.meshes.box, this.textures.solid, sx - side * 0.82, 3.4, cz, 0, 0, 0, 0.14, 5.5, 0.45, this.activeAccentColor, [this.activeAccentColor[0] * 0.7, this.activeAccentColor[1] * 0.7, this.activeAccentColor[2] * 0.7]);
       }
     }
@@ -955,8 +1113,10 @@ export class Renderer3D {
       }
 
       // World-proportional UVs on walls, cornices & pillars (omit side wall strictly on rearBranch intersection chunk)
-      const wallH = biome.hasCeiling ? 7.2 : 3.4;
+      const wallH = biome.hasCeiling ? 11.4 : 3.4;
       const wallY = wallH * 0.5 - 0.4;
+      const pillarY = biome.hasCeiling ? 4.2 : chunk.id % 2 === 0 ? 3.4 : 2.6;
+      const pillarH = biome.hasCeiling ? 8.8 : chunk.id % 2 === 0 ? 7.4 : 5.8;
       for (const side of [-1, 1]) {
         if (scene.rearBranch && scene.rearBranch.side === side && chunk.id === scene.rearBranch.chunkId) continue;
         const wx = side * 4.95;
@@ -965,10 +1125,14 @@ export class Renderer3D {
           this._drawMesh(this.meshes.bevelBox, texWall, wx - side * 0.1, wallH - 0.35, cz, 0, 0, 0, 1.75, 0.45, trackLen, this.activeStoneColor, [0, 0, 0], 3.0, 0.25);
         }
         this._drawMesh(this.meshes.box, texWall, wx, -5.8, cz, 0, 0, 0, 1.6, 10.0, 2.2, this.activeStoneColor, [0, 0, 0], 0.6, 2.5);
-        this._drawMesh(this.meshes.bevelBox, texWall, wx - side * 0.36, 2.6, cz, 0, 0, 0, 1.0, 5.8, 1.25, this.activeStoneColor, [0, 0, 0], 0.45, 2.2, 1, 0.14, 20, 0.1);
+        this._drawMesh(this.meshes.bevelBox, texWall, wx - side * 0.36, pillarY, cz, 0, 0, 0, 1.0, pillarH, 1.25, this.activeStoneColor, [0, 0, 0], 0.45, 2.2, 1, 0.14, 20, 0.1);
 
-        // Torch bowl & layered flickering flame
-        this._drawMesh(this.meshes.cylinder, this.textures.solid, wx - side * 0.85, 3.15, cz, 0, 0, 0, 0.42, 0.32, 0.42, [0.24, 0.2, 0.18], [0, 0, 0], 1, 1, 1, 0.6, 32, 0.15);
+        // Torch bowl (Kenney fire-basket or cylinder) & layered flickering flame
+        if (this.extModels.fireBasket && this.extTextures.graveyard) {
+          this._drawMesh(this.extModels.fireBasket, this.extTextures.graveyard, wx - side * 0.85, 2.96, cz, 0, 0, 0, 0.72, 0.72, 0.72, [0.75, 0.72, 0.68], [0, 0, 0], 1, 1, 1, 0.55, 28, 0.14);
+        } else {
+          this._drawMesh(this.meshes.cylinder, this.textures.solid, wx - side * 0.85, 3.15, cz, 0, 0, 0, 0.42, 0.32, 0.42, [0.24, 0.2, 0.18], [0, 0, 0], 1, 1, 1, 0.6, 32, 0.15);
+        }
         const flicker = 0.85 + Math.sin(scene.time * 16 + cz) * 0.18;
         const flameCol = biome.id === 'cyber_sanctum' ? this.activeAccentColor : [1.0, 0.52, 0.12];
         this._drawMesh(this.meshes.cone, this.textures.solid, wx - side * 0.85, 3.52 + flicker * 0.06, cz, 0, 0, 0, 0.34, 0.64 * flicker, 0.34, flameCol, [flameCol[0] * 0.85, flameCol[1] * 0.65, flameCol[2] * 0.35]);
@@ -991,7 +1155,7 @@ export class Renderer3D {
           this._drawMesh(
             this.meshes.box,
             this.textures.solid,
-            lx, 5.25, cz,
+            lx, 9.4, cz,
             0, 0, 0,
             0.035, 0.035, trackLen,
             [0.24, 0.28, 0.34]
@@ -1001,11 +1165,11 @@ export class Renderer3D {
           const gz = cz + 6.0;
           for (const side of [-1, 1]) {
             this._drawMesh(this.meshes.bevelBox, this.textures.solid, side * 4.10, 0.22, gz, 0, 0, 0, 0.42, 0.44, 0.44, [0.14, 0.16, 0.20], [0, 0, 0], 1, 1, 1, 0.5, 28, 0.1);
-            this._drawMesh(this.meshes.box, this.textures.solid, side * 4.14, 2.75, gz, 0, 0, 0, 0.22, 5.5, 0.24, [0.22, 0.26, 0.32], [0, 0, 0], 1, 1, 1, 0.6, 32, 0.12);
+            this._drawMesh(this.meshes.box, this.textures.solid, side * 4.14, 4.8, gz, 0, 0, 0, 0.22, 9.6, 0.24, [0.22, 0.26, 0.32], [0, 0, 0], 1, 1, 1, 0.6, 32, 0.12);
           }
-          this._drawMesh(this.meshes.bevelBox, this.textures.solid, 0, 5.5, gz, 0, 0, 0, 8.55, 0.24, 0.24, [0.24, 0.28, 0.34], [0, 0, 0], 1, 1, 1, 0.6, 32, 0.12);
+          this._drawMesh(this.meshes.bevelBox, this.textures.solid, 0, 9.65, gz, 0, 0, 0, 8.55, 0.24, 0.24, [0.24, 0.28, 0.34], [0, 0, 0], 1, 1, 1, 0.6, 32, 0.12);
           for (const lx of [-LANE_WIDTH, LANE_WIDTH]) {
-            this._drawMesh(this.meshes.box, this.textures.solid, lx, 5.37, gz, 0, 0, 0, 0.06, 0.26, 0.06, [0.34, 0.38, 0.45]);
+            this._drawMesh(this.meshes.box, this.textures.solid, lx, 9.52, gz, 0, 0, 0, 0.06, 0.26, 0.06, [0.34, 0.38, 0.45]);
           }
           // Signal box mounted directly against left gantry post with steel bracket
           this._drawMesh(this.meshes.box, this.textures.solid, -4.04, 4.35, gz + 0.1, 0, 0, 0, 0.28, 0.12, 0.12, [0.22, 0.26, 0.32]);
@@ -1017,13 +1181,14 @@ export class Renderer3D {
 
       // Curved Archways + Golden Keystone (alpha-cutout hanging vines rendered in transparent pass)
       if (biome.hasCeiling) {
-        this._drawMesh(this.meshes.arch, this.textures.tunnelStone, 0, 3.6, cz, 0, 0, 0, 11.2, 6.2, trackLen * 0.98, this.activeStoneColor, [0, 0, 0], 2, 1.2);
+        this._drawMesh(this.meshes.arch, this.textures.tunnelStone, 0, 7.2, cz, 0, 0, 0, 11.4, 9.0, trackLen * 0.98, this.activeStoneColor, [0, 0, 0], 2, 1.2);
       } else if (chunk.id % 2 === 0) {
         if (biome.id === 'cyber_sanctum') {
-          this._drawMesh(this.meshes.torus, this.textures.solid, 0, 4.4, cz, 0, 0, 0, 11.2, 10.6, 1.4, this.activeAccentColor, [this.activeAccentColor[0] * 0.55, this.activeAccentColor[1] * 0.55, this.activeAccentColor[2] * 0.55], 1, 1, 1, 0.9, 48, 0.35);
+          this._drawMesh(this.meshes.arch, this.textures.cyberGrid, 0, 6.8, cz, 0, 0, 0, 11.6, 7.8, 1.1, this.activeStoneColor, [0, 0, 0], 2, 0.6);
+          this._drawMesh(this.meshes.arch, this.textures.solid, 0, 6.72, cz, 0, 0, 0, 11.1, 7.4, 0.42, this.activeAccentColor, [this.activeAccentColor[0] * 0.55, this.activeAccentColor[1] * 0.55, this.activeAccentColor[2] * 0.55], 1, 1, 1, 0.9, 48, 0.35);
         } else {
-          this._drawMesh(this.meshes.arch, this.textures.templeStone, 0, 3.8, cz, 0, 0, 0, 10.6, 5.2, 1.35, this.activeStoneColor, [0, 0, 0], 2.2, 0.6);
-          this._drawMesh(this.meshes.bevelBox, this.textures.templeStone, 0, 6.42, cz, 0, 0, 0, 1.45, 0.85, 1.5, [0.95, 0.76, 0.34], [0.08, 0.05, 0.01], 0.5, 0.4);
+          this._drawMesh(this.meshes.arch, this.textures.templeStone, 0, 6.8, cz, 0, 0, 0, 11.4, 7.6, 1.35, this.activeStoneColor, [0, 0, 0], 2.2, 0.6);
+          this._drawMesh(this.meshes.bevelBox, this.textures.templeStone, 0, 10.38, cz, 0, 0, 0, 1.45, 0.85, 1.5, [0.95, 0.76, 0.34], [0.08, 0.05, 0.01], 0.5, 0.4);
         }
       }
     }
@@ -1038,10 +1203,12 @@ export class Renderer3D {
       this._draw3DRails(lx, cz, 12.0, biome.railColor);
     }
     this._drawMesh(this.meshes.box, texWall, 0, -6.0, cz, 0, 0, 0, 11.2, 10.0, 11.8, this.activeStoneColor);
-    this._drawMesh(this.meshes.bevelBox, texWall, 0, 3.4, cz - 6.4, 0, 0, 0, 12.6, 7.8, 1.6, this.activeStoneColor, [0, 0, 0], 3, 1.5);
+    const plazaWallH = biome.hasCeiling ? 12.6 : 7.8;
+    const plazaWallY = biome.hasCeiling ? 5.9 : 3.4;
+    this._drawMesh(this.meshes.bevelBox, texWall, 0, plazaWallY, cz - 6.4, 0, 0, 0, 12.6, plazaWallH, 1.6, this.activeStoneColor, [0, 0, 0], 3, 1.5);
 
     if (biome.hasCeiling) {
-      this._drawMesh(this.meshes.box, this.textures.tunnelStone, 0, 7.2, cz, 0, 0, 0, 12.6, 1.1, 12.4, this.activeStoneColor, [0, 0, 0], 2, 2);
+      this._drawMesh(this.meshes.box, this.textures.tunnelStone, 0, 11.6, cz, 0, 0, 0, 12.6, 1.2, 12.4, this.activeStoneColor, [0, 0, 0], 2, 2);
     }
 
     const leftAllowed = chunk.type === 'turn_left' || chunk.type === 'turn_fork';
@@ -1062,10 +1229,10 @@ export class Renderer3D {
     }
 
     if (!leftAllowed) {
-      this._drawMesh(this.meshes.box, texWall, -4.95, 3.4, cz, 0, 0, 0, 1.45, 7.8, 12.0, this.activeStoneColor, [0, 0, 0], 2.5, 1.5);
+      this._drawMesh(this.meshes.box, texWall, -4.95, plazaWallY, cz, 0, 0, 0, 1.45, plazaWallH, 12.0, this.activeStoneColor, [0, 0, 0], 2.5, 1.5);
     }
     if (!rightAllowed) {
-      this._drawMesh(this.meshes.box, texWall, 4.95, 3.4, cz, 0, 0, 0, 1.45, 7.8, 12.0, this.activeStoneColor, [0, 0, 0], 2.5, 1.5);
+      this._drawMesh(this.meshes.box, texWall, 4.95, plazaWallY, cz, 0, 0, 0, 1.45, plazaWallH, 12.0, this.activeStoneColor, [0, 0, 0], 2.5, 1.5);
     }
   }
 
@@ -1085,9 +1252,9 @@ export class Renderer3D {
     const tCeil = targetBiome ? targetBiome.hasCeiling : biome.hasCeiling;
     const tRail = targetBiome ? targetBiome.railColor : biome.railColor;
 
-    this._drawMesh(this.meshes.bevelBox, tWall, dir * 5.6, 5.6, cz, 0, 0, 0, 1.5, 1.4, 11.4, bStone, [bAccent[0] * 0.15, bAccent[1] * 0.15, bAccent[2] * 0.15]);
+    this._drawMesh(this.meshes.bevelBox, tWall, dir * 5.6, 10.6, cz, 0, 0, 0, 1.5, 1.4, 11.4, bStone, [bAccent[0] * 0.15, bAccent[1] * 0.15, bAccent[2] * 0.15]);
     for (const pzOff of [-5.1, 5.1]) {
-      this._drawMesh(this.meshes.bevelBox, tWall, dir * 5.6, 2.6, cz + pzOff, 0, 0, 0, 1.45, 5.8, 1.2, bStone, [0, 0, 0], 0.45, 2.2);
+      this._drawMesh(this.meshes.bevelBox, tWall, dir * 5.6, 5.0, cz + pzOff, 0, 0, 0, 1.45, 10.8, 1.2, bStone, [0, 0, 0], 0.45, 2.2);
     }
 
     for (let i = 0; i < 5; i += 1) {
@@ -1099,13 +1266,15 @@ export class Renderer3D {
         }
       }
       this._drawMesh(this.meshes.box, tWall, segX, -5.8, cz, 0, 0, 0, 12.0, 9.6, 9.8, bStone);
+      const corrWallY = tCeil ? 5.3 : 1.6;
+      const corrWallH = tCeil ? 11.4 : 3.6;
       for (const side of [-1, 1]) {
-        this._drawMesh(this.meshes.box, tWall, segX, 1.6, cz + side * 4.9, 0, 0, 0, 12.0, 3.6, 1.4, bStone, [0, 0, 0], 2.5, 1.0);
+        this._drawMesh(this.meshes.box, tWall, segX, corrWallY, cz + side * 4.9, 0, 0, 0, 12.0, corrWallH, 1.4, bStone, [0, 0, 0], 2.5, 1.0);
       }
       if (tCeil) {
-        this._drawMesh(this.meshes.box, this.textures.tunnelStone, segX, 6.8, cz, 0, 0, 0, 12.0, 1.1, 11.4, bStone);
+        this._drawMesh(this.meshes.box, this.textures.tunnelStone, segX, 11.5, cz, 0, 0, 0, 12.0, 1.2, 11.4, bStone);
       } else if (i % 2 === 0) {
-        this._drawMesh(this.meshes.arch, tWall, segX, 3.8, cz, 0, Math.PI * 0.5, 0, 10.6, 5.2, 1.35, bStone, [0, 0, 0], 2.2, 0.6);
+        this._drawMesh(this.meshes.arch, tWall, segX, 6.8, cz, 0, Math.PI * 0.5, 0, 11.4, 7.6, 1.35, bStone, [0, 0, 0], 2.2, 0.6);
         for (const side of [-1, 1]) {
           this._drawMesh(this.meshes.cylinder, this.textures.solid, segX, 3.15, cz + side * 4.1, 0, 0, 0, 0.40, 0.30, 0.40, [0.24, 0.2, 0.18]);
           this._drawMesh(this.meshes.cone, this.textures.solid, segX, 3.52, cz + side * 4.1, 0, 0, 0, 0.32, 0.60, 0.32, [1.0, 0.52, 0.12], [0.85, 0.35, 0.05]);
@@ -1148,26 +1317,75 @@ export class Renderer3D {
         const len = obs.length || 11.2;
         const h = 2.75;
         const w = 2.18;
-        const texSet = this._getTrainTextures(obs, biome);
+        if (obs.kind === 'express_train' && this.extModels.trainBulletA && this.extModels.trainBulletB && this.extTextures.train) {
+          this._drawMesh(
+            this.extModels.trainBulletA,
+            this.extTextures.train,
+            x, 0.0, obs.z + len * 0.25,
+            0, 0, 0,
+            2.24, 2.96, len * 0.505,
+            [1.06, 0.88, 0.84],
+            [0.06, 0.03, 0.02],
+            1, 1, 1, 0.55, 36, 0.24
+          );
+          this._drawMesh(
+            this.extModels.trainBulletB,
+            this.extTextures.train,
+            x, 0.0, obs.z - len * 0.25,
+            0, 0, 0,
+            2.24, 2.96, len * 0.505,
+            [1.06, 0.88, 0.84],
+            [0.05, 0.02, 0.02],
+            1, 1, 1, 0.55, 36, 0.24
+          );
+        } else if (obs.kind === 'train' && this.extModels.trainSubwayA && this.extModels.trainSubwayB && this.extTextures.train) {
+          const trainTint = biome.id === 'sky_viaduct'
+            ? [0.92, 0.98, 1.08]
+            : biome.id === 'cyber_sanctum'
+            ? [0.88, 1.06, 0.98]
+            : [1.04, 1.0, 0.94];
+          this._drawMesh(
+            this.extModels.trainSubwayA,
+            this.extTextures.train,
+            x, 0.0, obs.z + len * 0.25,
+            0, 0, 0,
+            2.22, 2.96, len * 0.505,
+            trainTint,
+            [0.03, 0.03, 0.03],
+            1, 1, 1, 0.45, 34, 0.20
+          );
+          this._drawMesh(
+            this.extModels.trainSubwayB,
+            this.extTextures.train,
+            x, 0.0, obs.z - len * 0.25,
+            0, 0, 0,
+            2.22, 2.96, len * 0.505,
+            trainTint,
+            [0.03, 0.03, 0.03],
+            1, 1, 1, 0.45, 34, 0.20
+          );
+        } else {
+          const texSet = this._getTrainTextures(obs, biome);
 
-        // Front & rear bogie axles visible from front on rails
-        for (const wzOff of [-len * 0.34, len * 0.38]) {
-          this._drawMesh(this.meshes.box, this.textures.solid, x, 0.22, obs.z + wzOff, 0, 0, 0, 1.56, 0.18, 0.65, [0.14, 0.16, 0.2]);
-          for (const wxOff of [-0.68, 0.68]) {
-            this._drawMesh(this.meshes.cylinder, this.textures.solid, x + wxOff, 0.22, obs.z + wzOff, 0, 0, Math.PI * 0.5, 0.42, 0.16, 0.42, [0.28, 0.32, 0.38], [0, 0, 0], 1, 1, 1, 0.7, 32, 0.15);
+          // Front & rear bogie axles visible from front on rails
+          for (const wzOff of [-len * 0.34, len * 0.38]) {
+            this._drawMesh(this.meshes.box, this.textures.solid, x, 0.22, obs.z + wzOff, 0, 0, 0, 1.56, 0.18, 0.65, [0.14, 0.16, 0.2]);
+            for (const wxOff of [-0.68, 0.68]) {
+              this._drawMesh(this.meshes.cylinder, this.textures.solid, x + wxOff, 0.22, obs.z + wzOff, 0, 0, Math.PI * 0.5, 0.42, 0.16, 0.42, [0.28, 0.32, 0.38], [0, 0, 0], 1, 1, 1, 0.7, 32, 0.15);
+            }
           }
-        }
 
-        // Chamfered car body with world-bounded Z bevel (flush nose!)
-        this._drawMesh(this.meshes.trainBody, texSet.side, x, 0.25 + h * 0.5, obs.z, 0, 0, 0, w, h, len, [1, 1, 1], [0, 0, 0], Math.max(1, Math.round(len / 5)), 1, 1, 0.45, 36, 0.22);
-        this._drawMesh(this.meshes.bevelBox, this.textures.trainRoof, x, 2.98, obs.z, 0, 0, 0, w * 0.94, 0.16, len * 0.99, [1, 1, 1], [0, 0, 0], 1, 2, 1, 0.10, 20, 0.08);
-        for (const acZ of [-len * 0.24, len * 0.24]) {
-          this._drawMesh(this.meshes.bevelBox, this.textures.solid, x, 3.12, obs.z + acZ, 0, 0, 0, 1.15, 0.18, 1.7, [0.32, 0.36, 0.42]);
-        }
+          // Chamfered car body with world-bounded Z bevel (flush nose!)
+          this._drawMesh(this.meshes.trainBody, texSet.side, x, 0.25 + h * 0.5, obs.z, 0, 0, 0, w, h, len, [1, 1, 1], [0, 0, 0], Math.max(1, Math.round(len / 5)), 1, 1, 0.45, 36, 0.22);
+          this._drawMesh(this.meshes.bevelBox, this.textures.trainRoof, x, 2.98, obs.z, 0, 0, 0, w * 0.94, 0.16, len * 0.99, [1, 1, 1], [0, 0, 0], 1, 2, 1, 0.10, 20, 0.08);
+          for (const acZ of [-len * 0.24, len * 0.24]) {
+            this._drawMesh(this.meshes.bevelBox, this.textures.solid, x, 3.12, obs.z + acZ, 0, 0, 0, 1.15, 0.18, 1.7, [0.32, 0.36, 0.42]);
+          }
 
-        // Front panel flush against car body nose
-        this._drawMesh(this.meshes.box, texSet.front, x, 0.25 + h * 0.5, obs.z + len * 0.5 + 0.008, 0, 0, 0, w * 0.96, h * 0.94, 0.04, [1, 1, 1], obs.kind === 'express_train' ? [0.16, 0.08, 0.05] : [0.05, 0.05, 0.06], 1, 1, 1, 0.5, 40, 0.25);
-        this._drawMesh(this.meshes.bevelBox, this.textures.solid, x, 0.34, obs.z + len * 0.5 + 0.08, 0, 0, 0, w * 0.88, 0.24, 0.2, [0.16, 0.19, 0.24]);
+          // Front panel flush against car body nose
+          this._drawMesh(this.meshes.box, texSet.front, x, 0.25 + h * 0.5, obs.z + len * 0.5 + 0.008, 0, 0, 0, w * 0.96, h * 0.94, 0.04, [1, 1, 1], obs.kind === 'express_train' ? [0.16, 0.08, 0.05] : [0.05, 0.05, 0.06], 1, 1, 1, 0.5, 40, 0.25);
+          this._drawMesh(this.meshes.bevelBox, this.textures.solid, x, 0.34, obs.z + len * 0.5 + 0.08, 0, 0, 0, w * 0.88, 0.24, 0.2, [0.16, 0.19, 0.24]);
+        }
       } else if (obs.kind === 'ramp') {
         const len = obs.length || 5.0;
         const h = 2.85;
@@ -1178,22 +1396,45 @@ export class Renderer3D {
           this._drawMesh(this.meshes.bevelBox, this.textures.solid, x + rSide, h * 0.5 + 0.18, obs.z, slopeAngle, 0, 0, 0.1, 0.16, railLen, [0.95, 0.7, 0.15]);
         }
       } else if (obs.kind === 'barrier_low') {
-        for (const postSide of [-0.95, 0.95]) {
-          this._drawMesh(this.meshes.bevelBox, this.textures.solid, x + postSide, 0.07, obs.z, 0, 0, 0, 0.32, 0.14, 0.32, [0.14, 0.16, 0.2]);
-          this._drawMesh(this.meshes.cylinder, this.textures.solid, x + postSide, 0.55, obs.z, 0, 0, 0, 0.16, 1.0, 0.16, [0.22, 0.25, 0.3]);
+        if (this.extModels.constructionBarrier && this.extTextures.cityRoads) {
+          this._drawMesh(
+            this.extModels.constructionBarrier,
+            this.extTextures.cityRoads,
+            x, 0.0, obs.z,
+            0, Math.PI * 0.5, 0,
+            0.58, 1.08, 2.24,
+            [1.05, 1.02, 0.96],
+            [0.06, 0.04, 0.01],
+            1, 1, 1, 0.35, 28, 0.14
+          );
+        } else {
+          for (const postSide of [-0.95, 0.95]) {
+            this._drawMesh(this.meshes.bevelBox, this.textures.solid, x + postSide, 0.07, obs.z, 0, 0, 0, 0.32, 0.14, 0.32, [0.14, 0.16, 0.2]);
+            this._drawMesh(this.meshes.cylinder, this.textures.solid, x + postSide, 0.55, obs.z, 0, 0, 0, 0.16, 1.0, 0.16, [0.22, 0.25, 0.3]);
+          }
+          this._drawMesh(this.meshes.bevelBox, this.textures.barrier, x, 0.72, obs.z, 0, 0, 0, 2.15, 0.72, 0.36, [1, 1, 1], [0.1, 0.06, 0.02], 1, 1, 1, 0.35, 28, 0.14);
         }
-        this._drawMesh(this.meshes.bevelBox, this.textures.barrier, x, 0.72, obs.z, 0, 0, 0, 2.15, 0.72, 0.36, [1, 1, 1], [0.1, 0.06, 0.02], 1, 1, 1, 0.35, 28, 0.14);
       } else if (obs.kind === 'barrier_high') {
         for (const postSide of [-0.95, 0.95]) {
-          this._drawMesh(this.meshes.bevelBox, this.textures.solid, x + postSide, 0.08, obs.z, 0, 0, 0, 0.36, 0.16, 0.36, [0.14, 0.16, 0.2]);
-          this._drawMesh(this.meshes.cylinder, this.textures.templeStone, x + postSide, 1.45, obs.z, 0, 0, 0, 0.22, 2.75, 0.22, this.activeStoneColor);
+          if (this.extModels.columnLarge && this.extTextures.graveyard) {
+            this._drawMesh(this.extModels.columnLarge, this.extTextures.graveyard, x + postSide, 0.0, obs.z, 0, 0, 0, 0.48, 2.85, 0.48, this.activeStoneColor, [0, 0, 0], 1, 1, 1, 0.25, 24, 0.1);
+          } else {
+            this._drawMesh(this.meshes.bevelBox, this.textures.solid, x + postSide, 0.08, obs.z, 0, 0, 0, 0.36, 0.16, 0.36, [0.14, 0.16, 0.2]);
+            this._drawMesh(this.meshes.cylinder, this.textures.templeStone, x + postSide, 1.45, obs.z, 0, 0, 0, 0.22, 2.75, 0.22, this.activeStoneColor);
+          }
         }
         this._drawMesh(this.meshes.bevelBox, this.textures.barrier, x, 2.1, obs.z, 0, 0, 0, 2.25, 1.25, 0.45, [1, 1, 1], [0.12, 0.08, 0.02], 1, 1, 1, 0.35, 28, 0.15);
       } else if (obs.kind === 'totem') {
-        this._drawMesh(this.meshes.bevelBox, this.textures.templeStone, x, 0.28, obs.z, 0, 0, 0, 1.65, 0.56, 1.65, this.activeStoneColor, [0, 0, 0], 0.6, 0.3);
-        this._drawMesh(this.meshes.cylinder, this.textures.templeStone, x, 1.8, obs.z, 0, 0, 0, 1.18, 2.7, 1.18, this.activeStoneColor, [0, 0, 0], 1, 1.2);
-        this._drawMesh(this.meshes.bevelBox, this.textures.solid, x, 3.18, obs.z, 0, 0, 0, 1.38, 0.24, 1.38, this.activeAccentColor, [this.activeAccentColor[0] * 0.2, this.activeAccentColor[1] * 0.2, this.activeAccentColor[2] * 0.2]);
-        this._drawMesh(this.meshes.octahedron, this.textures.solid, x, 3.8, obs.z, 0, scene.time * 2.4, 0, 0.9, 1.0, 0.9, this.activeAccentColor, [this.activeAccentColor[0] * 0.14, this.activeAccentColor[1] * 0.14, this.activeAccentColor[2] * 0.14], 1, 1, 1, 0.35, 24, 0.25);
+        if (this.extModels.columnLarge && this.extTextures.graveyard) {
+          this._drawMesh(this.extModels.columnLarge, this.extTextures.graveyard, x, 0.0, obs.z, 0, 0, 0, 1.45, 3.25, 1.45, this.activeStoneColor, [0, 0, 0], 1, 1, 1, 0.24, 24, 0.12);
+        } else {
+          this._drawMesh(this.meshes.bevelBox, this.textures.templeStone, x, 0.28, obs.z, 0, 0, 0, 1.65, 0.56, 1.65, this.activeStoneColor, [0, 0, 0], 0.6, 0.3);
+          this._drawMesh(this.meshes.cylinder, this.textures.templeStone, x, 1.8, obs.z, 0, 0, 0, 1.18, 2.7, 1.18, this.activeStoneColor, [0, 0, 0], 1, 1.2);
+          this._drawMesh(this.meshes.bevelBox, this.textures.solid, x, 3.18, obs.z, 0, 0, 0, 1.38, 0.24, 1.38, this.activeAccentColor, [this.activeAccentColor[0] * 0.2, this.activeAccentColor[1] * 0.2, this.activeAccentColor[2] * 0.2]);
+        }
+        const topMesh = this.extModels.jewel || this.meshes.octahedron;
+        const topTex = this.extModels.jewel && this.extTextures.platformer ? this.extTextures.platformer : this.textures.solid;
+        this._drawMesh(topMesh, topTex, x, 3.72, obs.z, 0, scene.time * 2.4, 0, 0.9, 1.0, 0.9, this.activeAccentColor, [this.activeAccentColor[0] * 0.22, this.activeAccentColor[1] * 0.22, this.activeAccentColor[2] * 0.22], 1, 1, 1, 0.45, 28, 0.28);
       }
     }
 
@@ -1203,10 +1444,18 @@ export class Renderer3D {
       const rot = scene.time * 3.4 + item.z * 0.25;
 
       if (item.kind === 'coin') {
-        this._drawMesh(this.meshes.torus, this.textures.solid, item.x, item.y + bob, item.z, Math.PI * 0.5, rot, 0, 0.5, 0.5, 0.5, [1.0, 0.82, 0.16], [0.28, 0.18, 0.02], 1, 1, 1, 1.0, 52, 0.32);
-        this._drawMesh(this.meshes.cylinder, this.textures.coinFace, item.x, item.y + bob, item.z, Math.PI * 0.5, rot, 0, 0.38, 0.09, 0.38, [1, 1, 1], [0.22, 0.14, 0.02], 1, 1, 1, 0.95, 48, 0.25);
+        if (this.extModels.coinGold && this.extTextures.platformer) {
+          this._drawMesh(this.extModels.coinGold, this.extTextures.platformer, item.x, item.y + bob, item.z, 0, rot, 0, 0.62, 0.62, 0.62, [1.08, 0.98, 0.75], [0.22, 0.14, 0.02], 1, 1, 1, 0.95, 52, 0.30);
+        } else {
+          this._drawMesh(this.meshes.torus, this.textures.solid, item.x, item.y + bob, item.z, Math.PI * 0.5, rot, 0, 0.5, 0.5, 0.5, [1.0, 0.82, 0.16], [0.28, 0.18, 0.02], 1, 1, 1, 1.0, 52, 0.32);
+          this._drawMesh(this.meshes.cylinder, this.textures.coinFace, item.x, item.y + bob, item.z, Math.PI * 0.5, rot, 0, 0.38, 0.09, 0.38, [1, 1, 1], [0.22, 0.14, 0.02], 1, 1, 1, 0.95, 48, 0.25);
+        }
       } else if (item.kind === 'gem') {
-        this._drawMesh(this.meshes.octahedron, this.textures.solid, item.x, item.y + bob, item.z, 0.25, rot * 1.3, 0, 0.72, 0.98, 0.72, [0.24, 0.94, 0.98], [0.18, 0.65, 0.78], 1, 1, 1, 1.0, 64, 0.45);
+        if (this.extModels.jewel && this.extTextures.platformer) {
+          this._drawMesh(this.extModels.jewel, this.extTextures.platformer, item.x, item.y + bob, item.z, 0.18, rot * 1.3, 0, 0.88, 1.05, 0.88, [0.45, 0.98, 1.0], [0.18, 0.58, 0.72], 1, 1, 1, 1.0, 64, 0.45);
+        } else {
+          this._drawMesh(this.meshes.octahedron, this.textures.solid, item.x, item.y + bob, item.z, 0.25, rot * 1.3, 0, 0.72, 0.98, 0.72, [0.24, 0.94, 0.98], [0.18, 0.65, 0.78], 1, 1, 1, 1.0, 64, 0.45);
+        }
       } else if (item.kind === 'magnet') {
         // U-shaped horseshoe magnet
         const py = item.y + bob + 0.2;
@@ -1252,10 +1501,15 @@ export class Renderer3D {
     const deckMat = this.deckMat;
     composeTRS(deckMat, bx, by, bz, rx, ry, rz, 1, 1, 1);
 
-    // Main grip-tape deck + seamless upturned nose & tail kick-tails + glowing edge rails
-    this._drawChild(deckMat, this.meshes.bevelBox, this.textures.hoverDeck, 0, 0, 0, 0, 0, 0, 0.70, 0.085, scaleLen * 0.72, [0.92, 0.92, 0.95], emDeck, 0.85, 48, 0.35);
-    this._drawChild(deckMat, this.meshes.bevelBox, this.textures.hoverDeck, 0, 0.025, -scaleLen * 0.44, 0.24, 0, 0, 0.62, 0.075, scaleLen * 0.19, [0.92, 0.92, 0.95], emDeck, 0.85, 48, 0.35);
-    this._drawChild(deckMat, this.meshes.bevelBox, this.textures.hoverDeck, 0, 0.025, scaleLen * 0.44, -0.24, 0, 0, 0.62, 0.075, scaleLen * 0.19, [0.92, 0.92, 0.95], emDeck, 0.85, 48, 0.35);
+    // Main grip-tape deck + seamless upturned nose & tail kick-tails (Kenney skateboard or bevelBox) + glowing edge rails
+    if (this.extModels.skateboard && this.extTextures.miniSkate) {
+      const sbTint = [bCol[0] * 0.75 + 0.25, bCol[1] * 0.75 + 0.25, bCol[2] * 0.75 + 0.25];
+      this._drawChild(deckMat, this.extModels.skateboard, this.extTextures.miniSkate, 0, -0.05, 0, 0, 0, 0, 0.76, 0.24, scaleLen * 0.96, sbTint, emDeck, 0.85, 48, 0.35);
+    } else {
+      this._drawChild(deckMat, this.meshes.bevelBox, this.textures.hoverDeck, 0, 0, 0, 0, 0, 0, 0.70, 0.085, scaleLen * 0.72, [0.92, 0.92, 0.95], emDeck, 0.85, 48, 0.35);
+      this._drawChild(deckMat, this.meshes.bevelBox, this.textures.hoverDeck, 0, 0.025, -scaleLen * 0.44, 0.24, 0, 0, 0.62, 0.075, scaleLen * 0.19, [0.92, 0.92, 0.95], emDeck, 0.85, 48, 0.35);
+      this._drawChild(deckMat, this.meshes.bevelBox, this.textures.hoverDeck, 0, 0.025, scaleLen * 0.44, -0.24, 0, 0, 0.62, 0.075, scaleLen * 0.19, [0.92, 0.92, 0.95], emDeck, 0.85, 48, 0.35);
+    }
     for (const s of [-0.355, 0.355]) {
       this._drawChild(deckMat, this.meshes.box, this.textures.solid, s, 0.0, 0, 0, 0, 0, 0.035, 0.05, scaleLen * 0.68, gCol, emRail);
     }
@@ -1721,18 +1975,21 @@ export class Renderer3D {
     sortedChunks.sort((a, b) => a.zCenter - b.zCenter);
     const biome = scene.biome;
     if (!biome.hasCeiling && biome.id === 'jungle_metro') {
+      const hasExtPalm = Boolean(this.extModels.palmBend && this.extTextures.pirate);
       for (const chunk of sortedChunks) {
         const cz = chunk.zCenter;
         if (chunk.id % 2 === 0 && chunk.type !== 'turn_left' && chunk.type !== 'turn_right' && chunk.type !== 'turn_fork') {
-          for (const side of [-1, 1]) {
-            const sx = side * 8.4;
-            this._drawMesh(this.meshes.palmFrond, this.textures.palmAlpha, sx + side * 0.35, 4.75, cz, 0, chunk.id * 0.7, 0, 4.4, 3.2, 4.4, [1, 1, 1], [0, 0, 0], 1, 1, 1, 0.16, 18, 0.15);
-            this._drawMesh(this.meshes.palmFrond, this.textures.palmAlpha, sx + side * 0.35, 4.95, cz, 0, chunk.id * 0.7 + 0.42, 0, 3.6, 2.6, 3.6, [1.05, 1.08, 0.92], [0, 0, 0], 1, 1, 1, 0.16, 18, 0.15);
+          if (!hasExtPalm) {
+            for (const side of [-1, 1]) {
+              const sx = side * 8.4;
+              this._drawMesh(this.meshes.palmFrond, this.textures.palmAlpha, sx + side * 0.35, 4.75, cz, 0, chunk.id * 0.7, 0, 4.4, 3.2, 4.4, [1, 1, 1], [0, 0, 0], 1, 1, 1, 0.16, 18, 0.15);
+              this._drawMesh(this.meshes.palmFrond, this.textures.palmAlpha, sx + side * 0.35, 4.95, cz, 0, chunk.id * 0.7 + 0.42, 0, 3.6, 2.6, 3.6, [1.05, 1.08, 0.92], [0, 0, 0], 1, 1, 1, 0.16, 18, 0.15);
+            }
           }
           const vineSway = Math.sin(scene.time * 1.8 + cz * 0.2) * 0.04;
-          this._drawMesh(this.meshes.vineCurtain, this.textures.vineAlpha, -1.75, 5.64, cz, 0, 0, 0.22 + vineSway, 1.25, 1.35 + (chunk.id % 2) * 0.35, 1.0, [1, 1, 1], [0, 0, 0], 1, 1, 1, 0.1, 12, 0.08);
+          this._drawMesh(this.meshes.vineCurtain, this.textures.vineAlpha, -1.75, 9.55, cz, 0, 0, 0.22 + vineSway, 1.25, 1.35 + (chunk.id % 2) * 0.35, 1.0, [1, 1, 1], [0, 0, 0], 1, 1, 1, 0.1, 12, 0.08);
           if (chunk.id % 4 === 0) {
-            this._drawMesh(this.meshes.vineCurtain, this.textures.vineAlpha, 1.75, 5.64, cz, 0, 0, -0.22 - vineSway, 1.25, 1.25, 1.0, [1, 1, 1], [0, 0, 0], 1, 1, 1, 0.1, 12, 0.08);
+            this._drawMesh(this.meshes.vineCurtain, this.textures.vineAlpha, 1.75, 9.55, cz, 0, 0, -0.22 - vineSway, 1.25, 1.25, 1.0, [1, 1, 1], [0, 0, 0], 1, 1, 1, 0.1, 12, 0.08);
           }
         }
       }

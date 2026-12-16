@@ -18,17 +18,84 @@ function bleedTransparentGreen(ctx, size = 512) {
   ctx.putImageData(img, 0, 0);
 }
 
-function uploadTexture(gl, canvas, clamp = false) {
-  const tex = gl.createTexture();
+function uploadTexture(gl, source, clamp = false, targetTex = null, mipmap = true) {
+  const tex = targetTex || gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, clamp ? gl.CLAMP_TO_EDGE : gl.REPEAT);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, clamp ? gl.CLAMP_TO_EDGE : gl.REPEAT);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mipmap ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.generateMipmap(gl.TEXTURE_2D);
+  if (mipmap) {
+    gl.generateMipmap(gl.TEXTURE_2D);
+  }
   return tex;
+}
+
+function drawTrackSleepersOverlay(ctx) {
+  for (let y = 0; y < 512; y += 64) {
+    ctx.fillStyle = 'rgba(0,0,0,0.32)';
+    ctx.fillRect(34, y + 18, 444, 34);
+    ctx.fillStyle = '#382517';
+    ctx.fillRect(36, y + 14, 440, 32);
+    ctx.fillStyle = '#533a27';
+    ctx.fillRect(40, y + 16, 432, 11);
+    ctx.fillStyle = 'rgba(28, 17, 10, 0.45)';
+    for (let gx = 48; gx < 456; gx += 38) {
+      ctx.fillRect(gx, y + 29, 26, 3);
+    }
+    for (const px of [100, 378]) {
+      ctx.fillStyle = '#4b3b34';
+      ctx.fillRect(px, y + 18, 34, 22);
+      ctx.fillStyle = '#78716c';
+      ctx.fillRect(px + 3, y + 21, 5, 5);
+      ctx.fillRect(px + 26, y + 21, 5, 5);
+      ctx.fillRect(px + 3, y + 32, 5, 5);
+      ctx.fillRect(px + 26, y + 32, 5, 5);
+    }
+  }
+}
+
+function drawRampOverlay(ctx) {
+  ctx.fillStyle = 'rgba(30, 41, 59, 0.85)';
+  ctx.fillRect(0, 0, 42, 512);
+  ctx.fillRect(470, 0, 42, 512);
+  ctx.fillStyle = '#f59e0b';
+  ctx.fillRect(42, 0, 14, 512);
+  ctx.fillRect(456, 0, 14, 512);
+
+  ctx.strokeStyle = '#fbbf24';
+  ctx.lineWidth = 28;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const cy of [120, 260, 400]) {
+    ctx.beginPath();
+    ctx.moveTo(148, cy + 56);
+    ctx.lineTo(256, cy - 32);
+    ctx.lineTo(364, cy + 56);
+    ctx.stroke();
+  }
+}
+
+function drawBarrierOverlay(ctx, alpha = 1) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = '#f59e0b';
+  ctx.fillRect(0, 0, 512, 512);
+  ctx.fillStyle = '#18181b';
+  for (let x = -512; x < 1024; x += 96) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + 48, 0);
+    ctx.lineTo(x + 304, 512);
+    ctx.lineTo(x + 256, 512);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  ctx.fillRect(0, 0, 512, 18);
 }
 
 function createTrainSideTexture(gl, bodyHex, stripeHex, graffitiHex) {
@@ -229,27 +296,7 @@ export function createProceduralTextures(gl) {
       ctx.fillStyle = `rgb(${v},${v - 4},${v - 10})`;
       ctx.fillRect((i * 137) % 512, (i * 251) % 512, sz, sz);
     }
-    for (let y = 0; y < 512; y += 64) {
-      ctx.fillStyle = 'rgba(0,0,0,0.28)';
-      ctx.fillRect(34, y + 18, 444, 34);
-      ctx.fillStyle = '#382517';
-      ctx.fillRect(36, y + 14, 440, 32);
-      ctx.fillStyle = '#533a27';
-      ctx.fillRect(40, y + 16, 432, 11);
-      ctx.fillStyle = 'rgba(28, 17, 10, 0.45)';
-      for (let gx = 48; gx < 456; gx += 38) {
-        ctx.fillRect(gx, y + 29, 26, 3);
-      }
-      for (const px of [100, 378]) {
-        ctx.fillStyle = '#4b3b34';
-        ctx.fillRect(px, y + 18, 34, 22);
-        ctx.fillStyle = '#78716c';
-        ctx.fillRect(px + 3, y + 21, 5, 5);
-        ctx.fillRect(px + 26, y + 21, 5, 5);
-        ctx.fillRect(px + 3, y + 32, 5, 5);
-        ctx.fillRect(px + 26, y + 32, 5, 5);
-      }
-    }
+    drawTrackSleepersOverlay(ctx);
     textures.track = uploadTexture(gl, c);
   }
 
@@ -376,44 +423,14 @@ export function createProceduralTextures(gl) {
     const [c, ctx] = makeCanvas(512);
     ctx.fillStyle = '#334155';
     ctx.fillRect(0, 0, 512, 512);
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(0, 0, 42, 512);
-    ctx.fillRect(470, 0, 42, 512);
-    ctx.fillStyle = '#f59e0b';
-    ctx.fillRect(42, 0, 14, 512);
-    ctx.fillRect(456, 0, 14, 512);
-
-    ctx.strokeStyle = '#fbbf24';
-    ctx.lineWidth = 28;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    for (const cy of [120, 260, 400]) {
-      ctx.beginPath();
-      ctx.moveTo(148, cy + 56);
-      ctx.lineTo(256, cy - 32);
-      ctx.lineTo(364, cy + 56);
-      ctx.stroke();
-    }
+    drawRampOverlay(ctx);
     textures.rampMetal = uploadTexture(gl, c);
   }
 
   // 7. Barrier
   {
     const [c, ctx] = makeCanvas(512);
-    ctx.fillStyle = '#f59e0b';
-    ctx.fillRect(0, 0, 512, 512);
-    ctx.fillStyle = '#18181b';
-    for (let x = -512; x < 1024; x += 96) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x + 48, 0);
-      ctx.lineTo(x + 304, 512);
-      ctx.lineTo(x + 256, 512);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
-    ctx.fillRect(0, 0, 512, 18);
+    drawBarrierOverlay(ctx, 1);
     textures.barrier = uploadTexture(gl, c);
   }
 
@@ -923,4 +940,120 @@ export function createProceduralTextures(gl) {
   }
 
   return textures;
+}
+
+function loadImageElement(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(`Failed to load texture ${url}`));
+    img.src = url;
+  });
+}
+
+function liftCanvasBrightness(ctx, size, gain) {
+  const imgData = ctx.getImageData(0, 0, size, size);
+  const d = imgData.data;
+  for (let i = 0; i < d.length; i += 4) {
+    d[i] = Math.min(255, Math.round(d[i] * gain));
+    d[i + 1] = Math.min(255, Math.round(d[i + 1] * gain));
+    d[i + 2] = Math.min(255, Math.round(d[i + 2] * gain));
+  }
+  ctx.putImageData(imgData, 0, 0);
+}
+
+/**
+ * Create a WebGLTexture backed initially by a 1x1 neutral pixel and upload the image asynchronously.
+ */
+export function loadImageTexture(gl, url, { repeat = false, mipmap = false, isNormal = false } = {}) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  const placeholder = new Uint8Array(isNormal ? [128, 128, 255, 255] : [255, 255, 255, 255]);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, placeholder);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+  loadImageElement(url)
+    .then((img) => {
+      uploadTexture(gl, img, !repeat, tex, mipmap);
+    })
+    .catch(() => {
+      // Keep neutral placeholder on offline/error
+    });
+
+  return tex;
+}
+
+/**
+ * Asynchronously upgrade procedural world textures with CC0 PBR diffuse + normal maps.
+ */
+export function loadExternalPbrTextures(gl, textures, normalMapByTex) {
+  const attachNormal = (targetTex, normalUrl) => {
+    const norTex = loadImageTexture(gl, normalUrl, { repeat: true, mipmap: true, isNormal: true });
+    normalMapByTex.set(targetTex, norTex);
+  };
+
+  loadImageElement('./assets/textures/sandstone_diff.jpg')
+    .then((img) => {
+      const [c, ctx] = makeCanvas(512);
+      ctx.drawImage(img, 0, 0, 512, 512);
+      liftCanvasBrightness(ctx, 512, 1.22);
+      uploadTexture(gl, c, false, textures.templeStone, true);
+      attachNormal(textures.templeStone, './assets/textures/sandstone_nor.jpg');
+    })
+    .catch(() => {});
+
+  loadImageElement('./assets/textures/castle_brick_diff.jpg')
+    .then((img) => {
+      const [c, ctx] = makeCanvas(512);
+      ctx.drawImage(img, 0, 0, 512, 512);
+      liftCanvasBrightness(ctx, 512, 1.45);
+      uploadTexture(gl, c, false, textures.tunnelStone, true);
+      attachNormal(textures.tunnelStone, './assets/textures/castle_brick_nor.jpg');
+    })
+    .catch(() => {});
+
+  loadImageElement('./assets/textures/gravel_diff.jpg')
+    .then((img) => {
+      const [c, ctx] = makeCanvas(512);
+      ctx.drawImage(img, 0, 0, 512, 512);
+      drawTrackSleepersOverlay(ctx);
+      uploadTexture(gl, c, false, textures.track, true);
+      attachNormal(textures.track, './assets/textures/gravel_nor.jpg');
+    })
+    .catch(() => {});
+
+  loadImageElement('./assets/textures/metal_plate_diff.jpg')
+    .then((img) => {
+      const [rc, rctx] = makeCanvas(512);
+      rctx.drawImage(img, 0, 0, 512, 512);
+      drawRampOverlay(rctx);
+      uploadTexture(gl, rc, false, textures.rampMetal, true);
+
+      const [bc, bctx] = makeCanvas(512);
+      bctx.drawImage(img, 0, 0, 512, 512);
+      drawBarrierOverlay(bctx, 0.72);
+      uploadTexture(gl, bc, false, textures.barrier, true);
+
+      const metalNor = loadImageTexture(gl, './assets/textures/metal_plate_nor.jpg', {
+        repeat: true,
+        mipmap: true,
+        isNormal: true
+      });
+      normalMapByTex.set(textures.rampMetal, metalNor);
+      normalMapByTex.set(textures.barrier, metalNor);
+    })
+    .catch(() => {});
+
+  loadImageElement('./assets/textures/corrugated_iron_diff.jpg')
+    .then((img) => {
+      const [c, ctx] = makeCanvas(512);
+      ctx.drawImage(img, 0, 0, 512, 512);
+      liftCanvasBrightness(ctx, 512, 1.15);
+      uploadTexture(gl, c, false, textures.trainRoof, true);
+      attachNormal(textures.trainRoof, './assets/textures/corrugated_iron_nor.jpg');
+    })
+    .catch(() => {});
 }
