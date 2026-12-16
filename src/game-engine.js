@@ -10,6 +10,9 @@ const TRAIN_TOP_Y = 2.85;
 const JETPACK_FLY_Y = 4.9;
 const MAX_PLAYER_Y_CEILING = 7.4;
 const MAX_PLAYER_Y_OPEN = 8.2;
+const BASE_SPEED = 16.5;
+const MAX_SPEED = 46.0;
+const SPEED_RAMP_DIST = 1800;
 
 export class GameEngine {
   constructor({ gameData, store, audio, haptics, renderer, onStateChange, onEvent }) {
@@ -34,8 +37,9 @@ export class GameEngine {
     this.crashTimer = 0;
     this.time = 0;
     this.runAnim = 0;
-    this.speed = 22.5;
+    this.speed = BASE_SPEED;
     this.speedRatio = 0;
+    this.difficultyTier = 0;
     this.distance = 0;
     this.score = 0;
     this.coins = 0;
@@ -161,8 +165,9 @@ export class GameEngine {
     this.audio.unlock();
     this.shopPreview = false;
     this.state = 'playing';
-    this.speed = 22.5;
+    this.speed = BASE_SPEED;
     this.speedRatio = 0;
+    this.difficultyTier = 0;
     this.distance = 0;
     this.score = 0;
     this.coins = 0;
@@ -268,6 +273,9 @@ export class GameEngine {
     this.cameraTurnYaw = 0;
     this.cameraRoll = 0;
     this.fovKick = 0;
+    this.speed = BASE_SPEED;
+    this.speedRatio = 0;
+    this.difficultyTier = 0;
     this.hoverboardTimer = 0;
     this.jetpackTimer = 0;
     this.wardenDist = 2.3;
@@ -490,10 +498,29 @@ export class GameEngine {
       return;
     }
 
-    const elapsedSpeed = 22.5 + Math.min(25.5, this.distance * 0.0115);
+    const distProgress = clamp(this.distance / SPEED_RAMP_DIST, 0, 1);
+    const speedCurve = 1 - Math.pow(1 - distProgress, 1.35);
+    const elapsedSpeed = BASE_SPEED + (MAX_SPEED - BASE_SPEED) * speedCurve;
     const boost = this.jetpackTimer > 0 ? 11 : this.hoverboardTimer > 0 ? 2.5 : 0;
     this.speed = elapsedSpeed + boost;
-    this.speedRatio = clamp((this.speed - 22.5) / 26, 0, 1);
+    this.speedRatio = clamp((elapsedSpeed - BASE_SPEED) / (MAX_SPEED - BASE_SPEED), 0, 1);
+
+    const nextTier =
+      this.distance >= 1350
+        ? 4
+        : this.distance >= 850
+        ? 3
+        : this.distance >= 450
+        ? 2
+        : this.distance >= 180
+        ? 1
+        : 0;
+    if (nextTier > this.difficultyTier) {
+      this.difficultyTier = nextTier;
+      this.fovKick = Math.max(this.fovKick, 3.0);
+      this.audio?.playNearMiss?.(1);
+      this.emitPopup(nextTier === 4 ? 'VITESSE MAX !' : `VITESSE ++ · PALIER ${nextTier + 1}`, 'accent');
+    }
 
     const dz = this.speed * dt;
     this.lastDz = dz;
@@ -528,6 +555,13 @@ export class GameEngine {
       const fy = 0.6 + Math.random() * 4.2;
       const fz = -8 - Math.random() * 34;
       this.renderer.spawnParticles(fx, fy, fz, this.currentBiome.accent || [0.95, 0.8, 0.35], 1, 0.45, 0.85, 8);
+    }
+
+    if (this.speedRatio > 0.25 && Math.random() < dt * (10 + this.speedRatio * 18)) {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const sy = 0.8 + Math.random() * 2.6;
+      const sz = -8 - Math.random() * 16;
+      this.renderer.spawnParticles(side * 3.9, sy, sz, [0.95, 0.96, 1.0], 1, 0.3, 0.28, 5);
     }
 
     if (this.cameraShake > 0) this.cameraShake = Math.max(0, this.cameraShake - dt * 1.8);
@@ -881,7 +915,7 @@ export class GameEngine {
 
     this.worldHeading += dir * 90;
     this.cameraTurnYaw = dir === -1 ? Math.PI * 0.28 : -Math.PI * 0.28;
-    const intersectionChunkId = this.track.resetAfterTurn(this.biomeIndex);
+    const intersectionChunkId = this.track.resetAfterTurn(this.biomeIndex, this.speedRatio);
     if (this.jetpackTimer > 0.8) {
       this.track.spawnJetpackCoinHighway(-22, Math.round(this.jetpackTimer * this.speed * 0.72));
     }

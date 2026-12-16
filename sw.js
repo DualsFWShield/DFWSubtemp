@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dfwsubtemp-v14';
+const CACHE_NAME = 'dfwsubtemp-v16';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -30,25 +30,20 @@ const CORE_ASSETS = [
   './assets/textures/metal_plate_nor.jpg',
   './assets/textures/corrugated_iron_diff.jpg',
   './assets/textures/corrugated_iron_nor.jpg',
-  './assets/models/train-subway-a.glb',
-  './assets/models/train-subway-b.glb',
-  './assets/models/train-bullet-a.glb',
-  './assets/models/train-bullet-b.glb',
-  './assets/models/construction-barrier.glb',
-  './assets/models/column-large.glb',
-  './assets/models/fire-basket.glb',
-  './assets/models/palm-detailed-bend.glb',
   './assets/models/coin-gold.glb',
   './assets/models/jewel.glb',
   './assets/models/skateboard.glb',
   './assets/models/wall-pillar.glb',
-  './assets/models/train-colormap.png',
-  './assets/models/city-roads-colormap.png',
-  './assets/models/graveyard-colormap.png',
-  './assets/models/pirate-colormap.png',
   './assets/models/platformer-colormap.png',
   './assets/models/mini-skate-colormap.png',
-  './assets/models/space-station-colormap.png'
+  './assets/models/space-station-colormap.png',
+  './assets/models/mini-characters-colormap.png',
+  './assets/models/graveyard-colormap.png',
+  './assets/models/runner-kael.glb',
+  './assets/models/runner-nyx.glb',
+  './assets/models/runner-tarek.glb',
+  './assets/models/runner-aegis.glb',
+  './assets/models/warden-keeper.glb'
 ];
 
 const OPTIONAL_EXTERNAL_ASSETS = [

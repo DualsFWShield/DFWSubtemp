@@ -29,10 +29,12 @@ export class TrackGenerator {
 
   _resetGeneratorRules() {
     this.chunkCursor = 0;
+    this.currentSpeedFactor = 0;
     this.lastPatternId = 0;
     this.barrierBlockedUntilChunk = 0;
     this.trainEndChunk = -10;
     this.rampTrainBlockedUntilChunk = 0;
+    this.prevWasRampTrain = false;
     this.expressBlockedUntilChunk = 0;
     this.chasmBlockedUntilChunk = 0;
     this.denseBlockedUntilChunk = 0;
@@ -63,7 +65,7 @@ export class TrackGenerator {
     this.ensureAhead(0, 130);
   }
 
-  resetAfterTurn(newBiomeIndex) {
+  resetAfterTurn(newBiomeIndex, speedFactor = 0) {
     this.activeBiomeIndex = newBiomeIndex;
     this.chunks = [];
     this.obstacles = [];
@@ -87,7 +89,7 @@ export class TrackGenerator {
         }
       }
     }
-    this.ensureAhead(0, 130);
+    this.ensureAhead(speedFactor, 130);
     return intersectionChunkId;
   }
 
@@ -213,6 +215,7 @@ export class TrackGenerator {
     this.prevSafeLanes = [-1, 0, 1];
     this.consecutiveTrains = 0;
     this.chunksSinceBreather = 0;
+    this.prevWasRampTrain = false;
     this.lastPatternId = 0;
   }
 
@@ -245,10 +248,10 @@ export class TrackGenerator {
   }
 
   _getPatternPool(speedFactor) {
-    const tier = speedFactor > 0.6 ? 3 : speedFactor > 0.25 ? 2 : 1;
-    if (tier === 1) return [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 16];
-    if (tier === 2) return [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 17];
-    return [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
+    if (speedFactor < 0.12) return [1, 2, 6, 10, 16, 18];
+    if (speedFactor < 0.30) return [1, 2, 4, 5, 6, 7, 10, 16, 17, 18, 19, 20];
+    if (speedFactor < 0.55) return [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 16, 17, 18, 19, 20];
+    return [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
   }
 
   _getPatternMeta(id, mirror, biome) {
@@ -327,24 +330,24 @@ export class TrackGenerator {
       case 5:
         return {
           ...base,
-          hasTotem: true,
-          isBreather: true,
-          nonTrainObstacleLanes: [L(-1), L(1)],
-          occupiedLanes: [L(-1), L(1)],
-          openLanes: [L(0)],
-          entryLanes: [L(0)],
-          exitLanes: [L(0)]
+          hasBarrier: true,
+          barrierLanes: [L(-1)],
+          nonTrainObstacleLanes: [L(-1)],
+          occupiedLanes: [L(-1)],
+          openLanes: [L(0), L(1)],
+          entryLanes: [-1, 0, 1],
+          exitLanes: [-1, 0, 1]
         };
       case 6:
         return {
           ...base,
-          hasTotem: true,
           isBreather: true,
-          nonTrainObstacleLanes: [L(0)],
-          occupiedLanes: [L(0)],
-          openLanes: [L(-1), L(1)],
-          entryLanes: [L(-1), L(1)],
-          exitLanes: [L(-1), L(1)]
+          hasTotem: false,
+          nonTrainObstacleLanes: [],
+          occupiedLanes: [],
+          openLanes: [-1, 0, 1],
+          entryLanes: [-1, 0, 1],
+          exitLanes: [-1, 0, 1]
         };
       case 7:
         if (biome.hasChasm) {
@@ -491,15 +494,53 @@ export class TrackGenerator {
       case 16:
         return {
           ...base,
-          hasTotem: true,
+          hasTrain: true,
           isBreather: true,
-          nonTrainObstacleLanes: [L(1)],
+          trainLanes: [L(1)],
           occupiedLanes: [L(1)],
           openLanes: [L(-1), L(0)],
           entryLanes: [L(-1), L(0)],
           exitLanes: [L(-1), L(0)]
         };
       case 17:
+        return {
+          ...base,
+          hasTrain: true,
+          trainLanes: [L(-1), L(1)],
+          occupiedLanes: [L(-1), L(1)],
+          openLanes: [L(0)],
+          entryLanes: [L(0)],
+          exitLanes: [L(0)]
+        };
+      case 18:
+        return {
+          ...base,
+          span: 2,
+          hasTrain: true,
+          hasRampTrain: true,
+          isBreather: true,
+          trainLanes: [L(-1)],
+          nonTrainObstacleLanes: [L(-1)],
+          occupiedLanes: [L(-1)],
+          openLanes: [L(0), L(1)],
+          entryLanes: [-1, 0, 1],
+          exitLanes: [-1, 0, 1]
+        };
+      case 19:
+        return {
+          ...base,
+          span: 2,
+          hasTrain: true,
+          hasRampTrain: true,
+          endsNearBoundary: true,
+          trainLanes: [L(0), L(1)],
+          nonTrainObstacleLanes: [L(0)],
+          occupiedLanes: [L(0), L(1)],
+          openLanes: [L(-1)],
+          entryLanes: [-1, 0, 1],
+          exitLanes: [-1, 0, 1]
+        };
+      case 20:
       default:
         return {
           ...base,
@@ -550,7 +591,7 @@ export class TrackGenerator {
     }
 
     // Train continuity & anti-occlusion behind trains
-    if (meta.hasTrain && this.consecutiveTrains >= 2) return false;
+    if (meta.hasTrain && this.consecutiveTrains >= (this.prevWasRampTrain ? 3 : 2)) return false;
     if (now === this.trainEndChunk) {
       if (meta.nonTrainObstacleLanes.some((l) => this.prevTrainLanes.includes(l))) return false;
       if (meta.hasTrain && !meta.openLanes.some((l) => !this.prevTrainLanes.includes(l))) {
@@ -598,15 +639,14 @@ export class TrackGenerator {
         break;
       }
       case 5: {
-        this.obstacles.push({ id: this.uid++, kind: 'totem', lane: laneM(-1), z: cz });
-        this.obstacles.push({ id: this.uid++, kind: 'totem', lane: laneM(1), z: cz });
+        this.obstacles.push({ id: this.uid++, kind: 'barrier_low', lane: laneM(-1), z: cz });
         this._spawnCollectible('gem', laneM(0) * LANE_WIDTH, 1.0, cz);
+        this._spawnCoinLine(laneM(1), cz + 4, cz - 4, 0.75, 4);
         break;
       }
       case 6: {
-        this.obstacles.push({ id: this.uid++, kind: 'totem', lane: laneM(0), z: cz });
         this._spawnCoinLine(laneM(-1), cz + 4, cz - 4, 0.75, 4);
-        this._spawnCoinArc(laneM(1), cz, 2.1);
+        this._spawnCoinArc(laneM(0), cz, 2.0);
         break;
       }
       case 7: {
@@ -629,7 +669,7 @@ export class TrackGenerator {
           lane: l,
           z: cz - 9.5,
           length: 11,
-          expressSpeed: 17,
+          expressSpeed: 11 + (this.currentSpeedFactor || 0) * 9,
           engineActive: false,
           hornPlayed: false
         });
@@ -645,7 +685,7 @@ export class TrackGenerator {
       }
       case 10: {
         this.obstacles.push({ id: this.uid++, kind: 'barrier_low', lane: laneM(0), z: cz });
-        const pKind = pick(['magnet', 'jetpack', 'sneakers', 'multiplier']);
+        const pKind = pick(['sneakers', 'sneakers', 'magnet', 'jetpack', 'multiplier']);
         this._spawnCollectible(pKind, laneM(0) * LANE_WIDTH, 2.35, cz);
         break;
       }
@@ -671,13 +711,14 @@ export class TrackGenerator {
         break;
       }
       case 13: {
+        const expSpd = 12 + (this.currentSpeedFactor || 0) * 9;
         this.obstacles.push({
           id: this.uid++,
           kind: 'express_train',
           lane: laneM(-1),
           z: cz - 9.5,
           length: 11,
-          expressSpeed: 18,
+          expressSpeed: expSpd,
           engineActive: false,
           hornPlayed: false
         });
@@ -687,7 +728,7 @@ export class TrackGenerator {
           lane: laneM(1),
           z: cz - 9.5,
           length: 11,
-          expressSpeed: 18,
+          expressSpeed: expSpd,
           engineActive: false,
           hornPlayed: false
         });
@@ -707,7 +748,7 @@ export class TrackGenerator {
         this.obstacles.push({ id: this.uid++, kind: 'barrier_low', lane: laneM(-1), z: cz });
         this.obstacles.push({ id: this.uid++, kind: 'barrier_high', lane: laneM(1), z: cz });
         if (Math.random() < 0.35) {
-          const pKind = pick(['magnet', 'jetpack', 'sneakers', 'multiplier']);
+          const pKind = pick(['sneakers', 'sneakers', 'magnet', 'jetpack', 'multiplier']);
           this._spawnCollectible(pKind, laneM(0) * LANE_WIDTH, 3.9, cz);
         } else {
           this._spawnCoinLine(laneM(-1), cz + 4, cz - 4, 0.75, 4);
@@ -715,18 +756,45 @@ export class TrackGenerator {
         break;
       }
       case 16: {
-        this.obstacles.push({ id: this.uid++, kind: 'totem', lane: laneM(1), z: cz });
+        this.obstacles.push({ id: this.uid++, kind: 'train', lane: laneM(1), z: cz, length: 10.5 });
         this._spawnCoinLine(laneM(-1), cz + 4, cz - 4, 0.75, 4);
-        this._spawnCoinArc(laneM(0), cz, 2.1);
+        this._spawnCoinArc(laneM(0), cz, 2.0);
         break;
       }
-      case 17:
-      default: {
+      case 17: {
         this.obstacles.push({ id: this.uid++, kind: 'train', lane: laneM(-1), z: cz, length: 10.5 });
         this.obstacles.push({ id: this.uid++, kind: 'train', lane: laneM(1), z: cz, length: 10.5 });
         this._spawnCoinLine(laneM(0), cz + 4, cz - 4, 0.75, 4);
         if (Math.random() < 0.35) {
           this._spawnCollectible('gem', laneM(0) * LANE_WIDTH, 1.0, cz);
+        }
+        break;
+      }
+      case 18: {
+        const l = laneM(-1);
+        this.obstacles.push({ id: this.uid++, kind: 'ramp', lane: l, z: cz + 2.5, length: 4.8 });
+        this.obstacles.push({ id: this.uid++, kind: 'train', lane: l, z: cz - 5.5, length: 11.2 });
+        this._spawnCoinLine(l, cz - 1, cz - 10, 3.65, 5);
+        this._spawnCoinLine(laneM(1), cz + 2, cz - 8, 0.75, 4);
+        break;
+      }
+      case 19: {
+        const l1 = laneM(0);
+        const l2 = laneM(1);
+        this.obstacles.push({ id: this.uid++, kind: 'ramp', lane: l1, z: cz + 2.5, length: 4.8 });
+        this.obstacles.push({ id: this.uid++, kind: 'train', lane: l1, z: cz - 5.5, length: 11.2 });
+        this.obstacles.push({ id: this.uid++, kind: 'train', lane: l2, z: cz - 11.5, length: 10.5 });
+        this._spawnCoinLine(l1, cz - 1, cz - 9, 3.65, 4);
+        this._spawnCoinLine(l2, cz - 8, cz - 16, 3.65, 4);
+        break;
+      }
+      case 20:
+      default: {
+        this.obstacles.push({ id: this.uid++, kind: 'train', lane: laneM(-1), z: cz, length: 10.5 });
+        this.obstacles.push({ id: this.uid++, kind: 'train', lane: laneM(1), z: cz, length: 10.5 });
+        this._spawnCoinLine(laneM(0), cz + 4, cz - 4, 0.75, 4);
+        if (Math.random() < 0.75) {
+          this._spawnCollectible('sneakers', laneM(0) * LANE_WIDTH, 1.0, cz);
         }
         break;
       }
@@ -736,6 +804,7 @@ export class TrackGenerator {
   _pushPatternChunk(speedFactor) {
     const cz = this.nextChunkZ - CHUNK_LEN * 0.5;
     const biome = this.biomes[this.activeBiomeIndex];
+    this.currentSpeedFactor = speedFactor;
 
     if (biome.hasChasm && this.lastWasChasm) {
       this._pushSafeChunk(true);
@@ -790,13 +859,17 @@ export class TrackGenerator {
     }
     if (meta.hasTrain) {
       this.trainEndChunk = end;
-      this.barrierBlockedUntilChunk = Math.max(this.barrierBlockedUntilChunk, end + (meta.span === 1 ? 2 : 1));
+      this.barrierBlockedUntilChunk = Math.max(
+        this.barrierBlockedUntilChunk,
+        end + (meta.span === 1 || meta.endsNearBoundary ? 2 : 1)
+      );
       this.consecutiveTrains += 1;
     } else {
       this.consecutiveTrains = 0;
     }
+    this.prevWasRampTrain = Boolean(meta.hasRampTrain);
     if (meta.hasRampTrain) {
-      this.rampTrainBlockedUntilChunk = Math.max(this.rampTrainBlockedUntilChunk, end + 4);
+      this.rampTrainBlockedUntilChunk = Math.max(this.rampTrainBlockedUntilChunk, end + 2);
     }
     if (meta.hasExpress) {
       this.expressBlockedUntilChunk = Math.max(this.expressBlockedUntilChunk, end + 4);

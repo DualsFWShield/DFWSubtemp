@@ -951,13 +951,13 @@ function loadImageElement(url) {
   });
 }
 
-function liftCanvasBrightness(ctx, size, gain) {
+function liftCanvasBrightness(ctx, size, rGain, gGain = rGain, bGain = rGain) {
   const imgData = ctx.getImageData(0, 0, size, size);
   const d = imgData.data;
   for (let i = 0; i < d.length; i += 4) {
-    d[i] = Math.min(255, Math.round(d[i] * gain));
-    d[i + 1] = Math.min(255, Math.round(d[i + 1] * gain));
-    d[i + 2] = Math.min(255, Math.round(d[i + 2] * gain));
+    d[i] = Math.min(255, Math.round(d[i] * rGain));
+    d[i + 1] = Math.min(255, Math.round(d[i + 1] * gGain));
+    d[i + 2] = Math.min(255, Math.round(d[i + 2] * bGain));
   }
   ctx.putImageData(imgData, 0, 0);
 }
@@ -999,7 +999,7 @@ export function loadExternalPbrTextures(gl, textures, normalMapByTex) {
     .then((img) => {
       const [c, ctx] = makeCanvas(512);
       ctx.drawImage(img, 0, 0, 512, 512);
-      liftCanvasBrightness(ctx, 512, 1.22);
+      liftCanvasBrightness(ctx, 512, 1.22, 1.16, 1.06);
       uploadTexture(gl, c, false, textures.templeStone, true);
       attachNormal(textures.templeStone, './assets/textures/sandstone_nor.jpg');
     })
@@ -1009,7 +1009,7 @@ export function loadExternalPbrTextures(gl, textures, normalMapByTex) {
     .then((img) => {
       const [c, ctx] = makeCanvas(512);
       ctx.drawImage(img, 0, 0, 512, 512);
-      liftCanvasBrightness(ctx, 512, 1.45);
+      liftCanvasBrightness(ctx, 512, 1.48);
       uploadTexture(gl, c, false, textures.tunnelStone, true);
       attachNormal(textures.tunnelStone, './assets/textures/castle_brick_nor.jpg');
     })
@@ -1019,6 +1019,7 @@ export function loadExternalPbrTextures(gl, textures, normalMapByTex) {
     .then((img) => {
       const [c, ctx] = makeCanvas(512);
       ctx.drawImage(img, 0, 0, 512, 512);
+      liftCanvasBrightness(ctx, 512, 0.88);
       drawTrackSleepersOverlay(ctx);
       uploadTexture(gl, c, false, textures.track, true);
       attachNormal(textures.track, './assets/textures/gravel_nor.jpg');
@@ -1034,7 +1035,7 @@ export function loadExternalPbrTextures(gl, textures, normalMapByTex) {
 
       const [bc, bctx] = makeCanvas(512);
       bctx.drawImage(img, 0, 0, 512, 512);
-      drawBarrierOverlay(bctx, 0.72);
+      drawBarrierOverlay(bctx, 0.85);
       uploadTexture(gl, bc, false, textures.barrier, true);
 
       const metalNor = loadImageTexture(gl, './assets/textures/metal_plate_nor.jpg', {

@@ -1,6 +1,6 @@
 import { createMat4, perspective, lookAt, composeTRS, multiplyMat4, clamp, lerpColor } from './math3d.js';
 import { createProceduralTextures, loadImageTexture, loadExternalPbrTextures } from './textures.js';
-import { loadGlbMesh } from './glb-loader.js';
+import { loadGlbMesh, loadAnimatedGlbModel } from './glb-loader.js';
 import {
   buildBoxGeometry,
   buildBeveledBoxGeometry,
@@ -90,58 +90,54 @@ uniform float uTime;
 
 void main() {
   float h = clamp(vUv.y, 0.0, 1.0);
-  vec3 col = mix(uHorizon, uZenith, smoothstep(0.18, 0.9, h));
+  vec3 col = mix(uHorizon, uZenith, smoothstep(0.14, 0.88, h));
+  float horizonGlow = exp(-abs(h - 0.24) * 7.5) * 0.35;
+  col += uSunColor * horizonGlow * 0.45;
   if (h < 0.28) {
     col = mix(uFogColor, col, smoothstep(0.0, 0.28, h));
   }
 
-  // Crisp radiant golden sun with warm corona
+  // Subtle starfield in dark zenith skies (Cyber Sanctum / Sky Viaduct)
+  float zenithLum = dot(uZenith, vec3(0.3, 0.6, 0.1));
+  if (zenithLum < 0.16 && h > 0.48) {
+    vec2 starGrid = floor(vec2(vUv.x * 160.0 + uYawRad * 18.0, vUv.y * 95.0));
+    float starHash = fract(sin(dot(starGrid, vec2(127.1, 311.7))) * 43758.5453);
+    if (starHash > 0.985) {
+      float twinkle = 0.55 + 0.45 * sin(uTime * 2.5 + starHash * 40.0);
+      col += vec3(0.85, 0.92, 1.0) * twinkle * smoothstep(0.48, 0.82, h) * (1.0 - zenithLum * 5.0);
+    }
+  }
+
+  // Soft radiant sun & warm atmospheric corona
   float sunX = fract(0.58 - uYawRad * 0.14);
   vec2 dSun = vec2((vUv.x - sunX) * uAspect, vUv.y - 0.72);
   float distSun = length(dSun);
-  float sunDisc = 1.0 - smoothstep(0.024, 0.038, distSun);
-  float sunCorona = exp(-distSun * 6.5) * 0.72;
-  vec3 warmCore = mix(uSunColor, vec3(1.0, 0.96, 0.80), 0.58);
-  col += warmCore * (sunDisc * 0.92) + vec3(1.0, 0.72, 0.24) * sunCorona;
+  float sunDisc = 1.0 - smoothstep(0.022, 0.036, distSun);
+  float sunCorona = exp(-distSun * 6.0) * 0.65 + exp(-distSun * 2.2) * 0.22;
+  vec3 warmCore = mix(uSunColor, vec3(1.0, 0.97, 0.86), 0.62);
+  col += warmCore * (sunDisc * 0.95) + uSunColor * sunCorona;
 
-  // Crisp sunlit cumulus clouds in upper sky
-  float cloudU = vUv.x * 3.2 + uYawRad * 0.35 + uTime * 0.008;
-  float cloudWave = sin(cloudU * 3.1) * 0.45 + cos(cloudU * 6.7) * 0.25;
-  float cloudBand = smoothstep(0.56, 0.72, vUv.y + cloudWave * 0.045) * (1.0 - smoothstep(0.82, 0.94, vUv.y));
-  vec3 cloudCol = mix(mix(uZenith, uHorizon, 0.40), vec3(1.0, 0.97, 0.90), smoothstep(0.63, 0.85, vUv.y));
-  col = mix(col, cloudCol, cloudBand * 0.58);
+  // Soft sunlit layered clouds
+  float cloudU = vUv.x * 2.8 + uYawRad * 0.32 + uTime * 0.006;
+  float cWave1 = sin(cloudU * 2.9) * 0.45 + cos(cloudU * 6.1) * 0.25;
+  float cWave2 = cos(cloudU * 4.7 + 1.4) * 0.35 + sin(cloudU * 8.3) * 0.18;
+  float cloudBand = smoothstep(0.56, 0.74, vUv.y + cWave1 * 0.045) * (1.0 - smoothstep(0.80, 0.93, vUv.y));
+  float cloudWisps = smoothstep(0.42, 0.60, vUv.y + cWave2 * 0.032) * (1.0 - smoothstep(0.64, 0.78, vUv.y));
+  vec3 cloudCol = mix(mix(uZenith, uHorizon, 0.52), vec3(1.0, 0.96, 0.90), smoothstep(0.62, 0.86, vUv.y));
+  col = mix(col, cloudCol, cloudBand * 0.48 + cloudWisps * 0.26);
 
-  // Far parallax layer: Deep teal-indigo mountains & stepped temple silhouettes with golden rim
-  float sxFar = (vUv.x + uYawRad * 0.16) * 5.5;
-  float ridgeFar = 0.57 + sin(sxFar * 1.4) * 0.065 + cos(sxFar * 2.9 + 1.1) * 0.04;
-  if (vUv.y < ridgeFar && vUv.y > 0.22) {
-    vec3 mtnCol = uZenith * 0.45 + vec3(0.05, 0.10, 0.20);
-    float rim = smoothstep(ridgeFar - 0.016, ridgeFar, vUv.y);
-    mtnCol += uSunColor * rim * 0.35;
-    float mist = smoothstep(0.24, ridgeFar, vUv.y);
-    col = mix(col, mix(uFogColor * 0.85, mtnCol, mist), 0.76);
+  // Far atmospheric mountain & temple silhouette ridges deeply faded into fog
+  float sxFar = (vUv.x + uYawRad * 0.16) * 5.2;
+  float ridgeFar = 0.51 + sin(sxFar * 1.35) * 0.055 + cos(sxFar * 2.8 + 1.1) * 0.032;
+  if (vUv.y < ridgeFar && vUv.y > 0.20) {
+    vec3 mtnBase = mix(uFogColor, uZenith * 0.55 + vec3(0.08, 0.11, 0.18), 0.45);
+    float rim = smoothstep(ridgeFar - 0.015, ridgeFar, vUv.y);
+    mtnBase += uSunColor * rim * 0.18;
+    float mist = smoothstep(0.22, ridgeFar, vUv.y);
+    col = mix(col, mix(uFogColor, mtnBase, mist * 0.65), 0.72);
   }
 
-  // Near parallax layer: Crisp dark metro viaduct & skyline silhouettes
-  float sxNear = (vUv.x + uYawRad * 0.26) * 14.0;
-  float cellNear = floor(sxNear);
-  float fxNear = fract(sxNear);
-  float hashNear = fract(sin(cellNear * 127.1) * 43758.5453);
-  float silNear = 0.51 + hashNear * 0.11;
-  if (mod(cellNear, 4.0) < 0.5) {
-    float archTop = sin(fxNear * 3.14159) * 0.065;
-    silNear = 0.52 + archTop + hashNear * 0.06;
-  }
-  if (vUv.y < silNear && vUv.y > 0.20) {
-    vec3 skyCol = uZenith * 0.28 + vec3(0.04, 0.07, 0.14);
-    float winX = step(0.38, fract(fxNear * 5.0));
-    float winY = step(0.48, fract(vUv.y * 54.0));
-    float winMask = winX * winY * step(0.30, vUv.y) * step(vUv.y, silNear - 0.018);
-    skyCol += uSunColor * winMask * 0.22;
-    col = mix(col, skyCol, 0.88);
-  }
-
-  // Soft ACES-like filmic tonemap
+  // Soft ACES Filmic tonemap
   col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
   col = clamp(col, 0.0, 1.0);
   gl_FragColor = vec4(col, 1.0);
@@ -222,6 +218,8 @@ uniform float uNormalStrength;
 uniform vec3 uTint;
 uniform vec3 uEmissive;
 uniform vec3 uFogColor;
+uniform vec3 uSkyZenith;
+uniform float uTorchIntensity;
 uniform float uFogNear;
 uniform float uFogFar;
 uniform float uAlpha;
@@ -243,8 +241,8 @@ varying vec3 vWorldPos;
 vec3 calcPointLight(vec3 pPos, vec3 pCol, vec3 wPos, vec3 n) {
   vec3 toL = pPos - wPos;
   float d = length(toL);
-  float att = 1.0 / (1.0 + d * d * 0.032);
-  float ndl = max(dot(n, normalize(toL)), 0.0) * 0.65 + 0.35;
+  float att = 1.0 / (1.0 + d * d * 0.028);
+  float ndl = max(dot(n, normalize(toL)), 0.0) * 0.7 + 0.3;
   return pCol * att * ndl;
 }
 ${perturbFn}
@@ -258,23 +256,50 @@ ${perturbApply}
   vec3 lightDir = normalize(vec3(0.45, 0.85, 0.35));
   vec3 viewDir = normalize(uCameraPos - vWorldPos);
 
+  vec3 linBase = pow(max(texel.rgb * uTint, vec3(0.0001)), vec3(2.2));
+  vec3 linFog = pow(max(uFogColor, vec3(0.0001)), vec3(2.2));
+  vec3 linSun = pow(max(uRimColor, vec3(0.0001)), vec3(2.2));
+  vec3 linZenith = pow(max(uSkyZenith, vec3(0.0001)), vec3(2.2));
+  vec3 linEmissive = pow(max(uEmissive, vec3(0.0001)), vec3(2.2));
+
   float diff = max(dot(n, lightDir), 0.0);
-  float hemi = n.y * 0.25 + 0.78;
-  float ao = mix(0.76, 1.0, smoothstep(-0.1, 0.9, vWorldPos.y));
+  vec3 sunTint = mix(vec3(1.0), linSun, 0.42);
+  vec3 skyFill = linZenith * 0.55 + vec3(0.18, 0.21, 0.26);
+  vec3 groundBounce = linFog * 0.32 + vec3(0.12, 0.10, 0.08);
+  vec3 hemiLight = mix(groundBounce, skyFill, n.y * 0.5 + 0.5);
+
+  // Subtle wall-base & ground contact AO for grounded depth
+  float groundAo = mix(0.74, 1.0, smoothstep(-0.08, 0.85, vWorldPos.y));
+  float wallProximity = smoothstep(3.5, 4.4, abs(vWorldPos.x)) * (1.0 - smoothstep(0.0, 1.1, vWorldPos.y));
+  float ao = groundAo * (1.0 - wallProximity * 0.22);
+
+  // Periodic warm wall torch bounce along the corridor
+  float zMod = abs(mod(vWorldPos.z + 6.0, 12.0) - 6.0);
+  float torchProx = exp(-zMod * 0.28) * smoothstep(1.2, 4.2, abs(vWorldPos.x));
+  vec3 torchLight = vec3(1.0, 0.52, 0.18) * (torchProx * uTorchIntensity);
 
   vec3 halfDir = normalize(lightDir + viewDir);
   float spec = pow(max(dot(n, halfDir), 0.0), uSpecPower) * uSpecStrength;
-  float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 2.8) * uRimStrength;
+  float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0) * uRimStrength;
 
   vec3 dynLight = calcPointLight(uPointPos0, uPointCol0, vWorldPos, n)
-                + calcPointLight(uPointPos1, uPointCol1, vWorldPos, n);
+                + calcPointLight(uPointPos1, uPointCol1, vWorldPos, n)
+                + torchLight;
 
-  vec3 base = texel.rgb * uTint;
-  vec3 lit = base * ((hemi * 0.54 + diff * 0.64) * ao + dynLight) + vec3(spec) + uRimColor * rim + uEmissive;
+  vec3 lit = linBase * ((hemiLight * 0.65 + sunTint * diff * 1.12) * ao + dynLight)
+           + sunTint * spec
+           + linSun * rim * 0.7
+           + linEmissive;
 
-  float fog = clamp((vViewDist - uFogNear) / (uFogFar - uFogNear), 0.0, 1.0);
-  vec3 finalCol = mix(lit, uFogColor, fog * fog);
-  gl_FragColor = vec4(finalCol, alpha);
+  float fogT = clamp((vViewDist - uFogNear) / (uFogFar - uFogNear), 0.0, 1.0);
+  float fog = 1.0 - exp(-fogT * fogT * 2.4);
+  vec3 fogCol = mix(linFog, linFog + linSun * 0.08, smoothstep(0.2, 0.9, fogT));
+  vec3 combined = mix(lit, fogCol, fog);
+
+  // ACES Filmic tone mapping + gamma encode
+  vec3 mapped = (combined * (2.51 * combined + 0.03)) / (combined * (2.43 * combined + 0.59) + 0.14);
+  vec3 gammaCol = pow(clamp(mapped, 0.0001, 1.0), vec3(0.4545));
+  gl_FragColor = vec4(gammaCol, alpha);
 }
 `;
 }
@@ -443,6 +468,8 @@ export class Renderer3D {
       uTint: gl.getUniformLocation(this.worldProg, 'uTint'),
       uEmissive: gl.getUniformLocation(this.worldProg, 'uEmissive'),
       uFogColor: gl.getUniformLocation(this.worldProg, 'uFogColor'),
+      uSkyZenith: gl.getUniformLocation(this.worldProg, 'uSkyZenith'),
+      uTorchIntensity: gl.getUniformLocation(this.worldProg, 'uTorchIntensity'),
       uFogNear: gl.getUniformLocation(this.worldProg, 'uFogNear'),
       uFogFar: gl.getUniformLocation(this.worldProg, 'uFogFar'),
       uAlpha: gl.getUniformLocation(this.worldProg, 'uAlpha'),
@@ -483,40 +510,47 @@ export class Renderer3D {
 
   _loadExternalModels() {
     const gl = this.gl;
+    this.charModels = {};
     this.extTextures = {
-      train: loadImageTexture(gl, './assets/models/train-colormap.png'),
-      cityRoads: loadImageTexture(gl, './assets/models/city-roads-colormap.png'),
-      graveyard: loadImageTexture(gl, './assets/models/graveyard-colormap.png'),
-      pirate: loadImageTexture(gl, './assets/models/pirate-colormap.png'),
       platformer: loadImageTexture(gl, './assets/models/platformer-colormap.png'),
       miniSkate: loadImageTexture(gl, './assets/models/mini-skate-colormap.png'),
+      miniCharacters: loadImageTexture(gl, './assets/models/mini-characters-colormap.png'),
+      graveyard: loadImageTexture(gl, './assets/models/graveyard-colormap.png'),
       spaceStation: loadImageTexture(gl, './assets/models/space-station-colormap.png')
     };
 
     const specs = [
-      ['trainSubwayA', './assets/models/train-subway-a.glb', { normalizeMode: 'groundStretch' }],
-      ['trainSubwayB', './assets/models/train-subway-b.glb', { normalizeMode: 'groundStretch' }],
-      ['trainBulletA', './assets/models/train-bullet-a.glb', { normalizeMode: 'groundStretch' }],
-      ['trainBulletB', './assets/models/train-bullet-b.glb', { normalizeMode: 'groundStretch' }],
-      ['constructionBarrier', './assets/models/construction-barrier.glb', { normalizeMode: 'groundStretch' }],
-      ['columnLarge', './assets/models/column-large.glb', { normalizeMode: 'groundStretch' }],
-      ['fireBasket', './assets/models/fire-basket.glb', { normalizeMode: 'groundCenterUniform' }],
-      ['palmBend', './assets/models/palm-detailed-bend.glb', { normalizeMode: 'groundOriginUniform' }],
       ['coinGold', './assets/models/coin-gold.glb', { normalizeMode: 'centerUniform' }],
       ['jewel', './assets/models/jewel.glb', { normalizeMode: 'centerUniform' }],
       ['skateboard', './assets/models/skateboard.glb', { normalizeMode: 'groundStretch' }],
       ['cyberPillar', './assets/models/wall-pillar.glb', { normalizeMode: 'groundStretch' }]
     ];
 
-    this.assetsReadyPromise = Promise.allSettled(
-      specs.map(([key, url, opts]) =>
-        loadGlbMesh(url, opts)
-          .then((data) => {
-            this.extModels[key] = uploadMesh(gl, data);
-          })
-          .catch(() => {})
-      )
+    const charSpecs = [
+      ['kael', './assets/models/runner-kael.glb', 'miniSkate'],
+      ['nyx', './assets/models/runner-nyx.glb', 'miniSkate'],
+      ['tarek', './assets/models/runner-tarek.glb', 'miniCharacters'],
+      ['aegis09', './assets/models/runner-aegis.glb', 'miniCharacters'],
+      ['warden', './assets/models/warden-keeper.glb', 'graveyard']
+    ];
+
+    const staticPromises = specs.map(([key, url, opts]) =>
+      loadGlbMesh(url, opts)
+        .then((data) => {
+          this.extModels[key] = uploadMesh(gl, data);
+        })
+        .catch(() => {})
     );
+
+    const charPromises = charSpecs.map(([key, url, texKey]) =>
+      loadAnimatedGlbModel(gl, url)
+        .then((model) => {
+          this.charModels[key] = { model, texKey };
+        })
+        .catch(() => {})
+    );
+
+    this.assetsReadyPromise = Promise.allSettled([...staticPromises, ...charPromises]);
   }
 
   setThemeInfo({ perfMode, reducedMotion, accentRgb }) {
@@ -526,44 +560,6 @@ export class Renderer3D {
       this.dfwsAccent = accentRgb;
     }
     this.resize();
-  }
-
-  _loadExternalModels() {
-    const gl = this.gl;
-    this.extTextures = {
-      train: loadImageTexture(gl, './assets/models/train-colormap.png'),
-      cityRoads: loadImageTexture(gl, './assets/models/city-roads-colormap.png'),
-      graveyard: loadImageTexture(gl, './assets/models/graveyard-colormap.png'),
-      pirate: loadImageTexture(gl, './assets/models/pirate-colormap.png'),
-      platformer: loadImageTexture(gl, './assets/models/platformer-colormap.png'),
-      miniSkate: loadImageTexture(gl, './assets/models/mini-skate-colormap.png'),
-      spaceStation: loadImageTexture(gl, './assets/models/space-station-colormap.png')
-    };
-
-    const specs = [
-      ['trainSubwayA', './assets/models/train-subway-a.glb', { normalizeMode: 'groundStretch' }],
-      ['trainSubwayB', './assets/models/train-subway-b.glb', { normalizeMode: 'groundStretch' }],
-      ['trainBulletA', './assets/models/train-bullet-a.glb', { normalizeMode: 'groundStretch' }],
-      ['trainBulletB', './assets/models/train-bullet-b.glb', { normalizeMode: 'groundStretch' }],
-      ['constructionBarrier', './assets/models/construction-barrier.glb', { normalizeMode: 'groundStretch' }],
-      ['columnLarge', './assets/models/column-large.glb', { normalizeMode: 'groundStretch' }],
-      ['fireBasket', './assets/models/fire-basket.glb', { normalizeMode: 'groundCenterUniform' }],
-      ['palmBend', './assets/models/palm-detailed-bend.glb', { normalizeMode: 'groundOriginUniform' }],
-      ['coinGold', './assets/models/coin-gold.glb', { normalizeMode: 'centerUniform' }],
-      ['jewel', './assets/models/jewel.glb', { normalizeMode: 'centerUniform' }],
-      ['skateboard', './assets/models/skateboard.glb', { normalizeMode: 'groundStretch' }],
-      ['cyberPillar', './assets/models/wall-pillar.glb', { normalizeMode: 'groundStretch' }]
-    ];
-
-    this.assetsReadyPromise = Promise.allSettled(
-      specs.map(([key, url, opts]) =>
-        loadGlbMesh(url, opts)
-          .then((data) => {
-            this.extModels[key] = uploadMesh(gl, data);
-          })
-          .catch(() => {})
-      )
-    );
   }
 
   resize() {
@@ -775,7 +771,7 @@ export class Renderer3D {
     const baseFov =
       scene.state === 'menu'
         ? 46
-        : 58 + (scene.speedRatio || 0) * 7 + (scene.jetpackTimer > 0 ? 5 : 0) + (scene.fovKick || 0);
+        : 55 + (scene.speedRatio || 0) * 14 + (scene.jetpackTimer > 0 ? 5 : 0) + (scene.fovKick || 0);
     const portraitAdjustedFov =
       aspect < 1.0 ? clamp(baseFov / Math.pow(aspect, 0.36), baseFov, 82) : baseFov;
     const fovRad = ((this.reducedMotion ? 58 : portraitAdjustedFov) * Math.PI) / 180;
@@ -876,6 +872,8 @@ export class Renderer3D {
     gl.uniform1f(this.worldLoc.uCurveX, curveX);
     gl.uniform1f(this.worldLoc.uCurveY, curveY);
     gl.uniform3fv(this.worldLoc.uFogColor, this.activeFogColor);
+    gl.uniform3fv(this.worldLoc.uSkyZenith, this.activeSkyZenith);
+    gl.uniform1f(this.worldLoc.uTorchIntensity, biome.hasCeiling ? 0.55 : 0.14);
     gl.uniform1f(this.worldLoc.uFogNear, 46.0);
     gl.uniform1f(this.worldLoc.uFogFar, 134.0);
     gl.uniform3f(this.worldLoc.uCameraPos, camX, camY, camZ);
@@ -1029,21 +1027,11 @@ export class Renderer3D {
     for (const side of [-1, 1]) {
       const sx = side * 8.4;
       if (biome.id === 'jungle_metro') {
-        if (this.extModels.palmBend && this.extTextures.pirate) {
-          this._drawMesh(
-            this.extModels.palmBend,
-            this.extTextures.pirate,
-            side * 7.8, 0, cz,
-            0, side > 0 ? 0 : Math.PI, 0,
-            6.6, 6.6, 6.6,
-            [1.04, 1.04, 1.0],
-            [0, 0, 0],
-            1, 1, 1, 0.14, 16, 0.08
-          );
-        } else {
-          // Curved palm trunk (fronds rendered in sorted alpha-blend pass)
-          this._drawMesh(this.meshes.capsule, this.textures.solid, sx, 2.2, cz, 0, 0, side * -0.14, 0.46, 5.2, 0.46, [0.46, 0.3, 0.16]);
-        }
+        // Sculpted 3-segment curved dark-bark palm trunk (fronds rendered in sorted alpha-blend pass)
+        const barkCol = [0.36, 0.24, 0.14];
+        this._drawMesh(this.meshes.capsule, this.textures.solid, sx, 1.1, cz, 0, 0, side * 0.08, 0.44, 2.5, 0.44, barkCol);
+        this._drawMesh(this.meshes.capsule, this.textures.solid, sx - side * 0.24, 3.0, cz, 0, 0, side * 0.22, 0.36, 2.2, 0.36, barkCol);
+        this._drawMesh(this.meshes.capsule, this.textures.solid, sx - side * 0.62, 4.7, cz, 0, 0, side * 0.36, 0.28, 1.8, 0.28, barkCol);
 
         // Tall stepped temple ruin tower rising clearly above walls
         this._drawMesh(this.meshes.bevelBox, this.textures.templeStone, side * 12.6, 2.4, cz - 4, 0, 0, 0, 4.0, 6.8, 4.0, this.activeStoneColor, [0, 0, 0], 1.2, 1.8);
@@ -1120,23 +1108,21 @@ export class Renderer3D {
       for (const side of [-1, 1]) {
         if (scene.rearBranch && scene.rearBranch.side === side && chunk.id === scene.rearBranch.chunkId) continue;
         const wx = side * 4.95;
-        this._drawMesh(this.meshes.box, texWall, wx, wallY, cz, 0, 0, 0, 1.45, wallH, trackLen, this.activeStoneColor, [0, 0, 0], 2.5, 1.0, 1, 0.08, 16, 0.05);
+        this._drawMesh(this.meshes.box, texWall, wx, wallY, cz, 0, 0, 0, 1.45, wallH, trackLen, this.activeStoneColor, [0, 0, 0], 1.6, biome.hasCeiling ? 2.4 : 0.95, 1, 0.08, 16, 0.05);
         if (!biome.hasCeiling) {
-          this._drawMesh(this.meshes.bevelBox, texWall, wx - side * 0.1, wallH - 0.35, cz, 0, 0, 0, 1.75, 0.45, trackLen, this.activeStoneColor, [0, 0, 0], 3.0, 0.25);
+          this._drawMesh(this.meshes.bevelBox, texWall, wx - side * 0.1, wallH - 0.35, cz, 0, 0, 0, 1.75, 0.45, trackLen, this.activeStoneColor, [0, 0, 0], 2.2, 0.25);
         }
         this._drawMesh(this.meshes.box, texWall, wx, -5.8, cz, 0, 0, 0, 1.6, 10.0, 2.2, this.activeStoneColor, [0, 0, 0], 0.6, 2.5);
         this._drawMesh(this.meshes.bevelBox, texWall, wx - side * 0.36, pillarY, cz, 0, 0, 0, 1.0, pillarH, 1.25, this.activeStoneColor, [0, 0, 0], 0.45, 2.2, 1, 0.14, 20, 0.1);
 
-        // Torch bowl (Kenney fire-basket or cylinder) & layered flickering flame
-        if (this.extModels.fireBasket && this.extTextures.graveyard) {
-          this._drawMesh(this.extModels.fireBasket, this.extTextures.graveyard, wx - side * 0.85, 2.96, cz, 0, 0, 0, 0.72, 0.72, 0.72, [0.75, 0.72, 0.68], [0, 0, 0], 1, 1, 1, 0.55, 28, 0.14);
-        } else {
-          this._drawMesh(this.meshes.cylinder, this.textures.solid, wx - side * 0.85, 3.15, cz, 0, 0, 0, 0.42, 0.32, 0.42, [0.24, 0.2, 0.18], [0, 0, 0], 1, 1, 1, 0.6, 32, 0.15);
-        }
+        // Sculpted dark wrought-iron bronze torch bracket + brazier bowl + ember glow & flame
+        this._drawMesh(this.meshes.bevelBox, this.textures.solid, wx - side * 0.66, 2.96, cz, 0, 0, side * 0.35, 0.36, 0.14, 0.14, [0.16, 0.14, 0.13], [0, 0, 0], 1, 1, 1, 0.7, 36, 0.15);
+        this._drawMesh(this.meshes.cylinder, this.textures.solid, wx - side * 0.85, 3.16, cz, 0, 0, 0, 0.44, 0.30, 0.44, [0.20, 0.17, 0.14], [0, 0, 0], 1, 1, 1, 0.75, 40, 0.18);
+        this._drawMesh(this.meshes.cylinder, this.textures.solid, wx - side * 0.85, 3.31, cz, 0, 0, 0, 0.34, 0.06, 0.34, [1.0, 0.48, 0.12], [0.85, 0.35, 0.06]);
         const flicker = 0.85 + Math.sin(scene.time * 16 + cz) * 0.18;
         const flameCol = biome.id === 'cyber_sanctum' ? this.activeAccentColor : [1.0, 0.52, 0.12];
-        this._drawMesh(this.meshes.cone, this.textures.solid, wx - side * 0.85, 3.52 + flicker * 0.06, cz, 0, 0, 0, 0.34, 0.64 * flicker, 0.34, flameCol, [flameCol[0] * 0.85, flameCol[1] * 0.65, flameCol[2] * 0.35]);
-        this._drawMesh(this.meshes.cone, this.textures.solid, wx - side * 0.85, 3.48 + flicker * 0.05, cz, 0, 0, 0, 0.18, 0.42 * flicker, 0.18, [1.0, 0.94, 0.65], [0.95, 0.85, 0.45]);
+        this._drawMesh(this.meshes.cone, this.textures.solid, wx - side * 0.85, 3.56 + flicker * 0.06, cz, 0, 0, 0, 0.34, 0.64 * flicker, 0.34, flameCol, [flameCol[0] * 0.85, flameCol[1] * 0.65, flameCol[2] * 0.35]);
+        this._drawMesh(this.meshes.cone, this.textures.solid, wx - side * 0.85, 3.52 + flicker * 0.05, cz, 0, 0, 0, 0.18, 0.42 * flicker, 0.18, [1.0, 0.94, 0.65], [0.95, 0.85, 0.45]);
 
         // Alternating Subway Graffiti / Transit Map / Neon Relic murals with dark metallic frame
         if (!biome.hasCeiling && chunk.id % 2 === 1) {
@@ -1149,8 +1135,8 @@ export class Renderer3D {
 
       this._renderOffTrackScenery(chunk, cz, biome);
 
-      // Continuous lateral catenary cables (no central wire cutting through mobile HUD)
-      if (biome.id === 'jungle_metro' || biome.id === 'sky_viaduct') {
+      // Continuous lateral catenary cables & steel gantries only on Sky Viaduct (keeps Jungle Metro temple vista clean)
+      if (biome.id === 'sky_viaduct') {
         for (const lx of [-LANE_WIDTH, LANE_WIDTH]) {
           this._drawMesh(
             this.meshes.box,
@@ -1276,7 +1262,7 @@ export class Renderer3D {
       } else if (i % 2 === 0) {
         this._drawMesh(this.meshes.arch, tWall, segX, 6.8, cz, 0, Math.PI * 0.5, 0, 11.4, 7.6, 1.35, bStone, [0, 0, 0], 2.2, 0.6);
         for (const side of [-1, 1]) {
-          this._drawMesh(this.meshes.cylinder, this.textures.solid, segX, 3.15, cz + side * 4.1, 0, 0, 0, 0.40, 0.30, 0.40, [0.24, 0.2, 0.18]);
+          this._drawMesh(this.meshes.cylinder, this.textures.solid, segX, 3.16, cz + side * 4.1, 0, 0, 0, 0.44, 0.30, 0.44, [0.20, 0.17, 0.14], [0, 0, 0], 1, 1, 1, 0.75, 40, 0.18);
           this._drawMesh(this.meshes.cone, this.textures.solid, segX, 3.52, cz + side * 4.1, 0, 0, 0, 0.32, 0.60, 0.32, [1.0, 0.52, 0.12], [0.85, 0.35, 0.05]);
         }
       }
@@ -1317,75 +1303,32 @@ export class Renderer3D {
         const len = obs.length || 11.2;
         const h = 2.75;
         const w = 2.18;
-        if (obs.kind === 'express_train' && this.extModels.trainBulletA && this.extModels.trainBulletB && this.extTextures.train) {
-          this._drawMesh(
-            this.extModels.trainBulletA,
-            this.extTextures.train,
-            x, 0.0, obs.z + len * 0.25,
-            0, 0, 0,
-            2.24, 2.96, len * 0.505,
-            [1.06, 0.88, 0.84],
-            [0.06, 0.03, 0.02],
-            1, 1, 1, 0.55, 36, 0.24
-          );
-          this._drawMesh(
-            this.extModels.trainBulletB,
-            this.extTextures.train,
-            x, 0.0, obs.z - len * 0.25,
-            0, 0, 0,
-            2.24, 2.96, len * 0.505,
-            [1.06, 0.88, 0.84],
-            [0.05, 0.02, 0.02],
-            1, 1, 1, 0.55, 36, 0.24
-          );
-        } else if (obs.kind === 'train' && this.extModels.trainSubwayA && this.extModels.trainSubwayB && this.extTextures.train) {
-          const trainTint = biome.id === 'sky_viaduct'
-            ? [0.92, 0.98, 1.08]
-            : biome.id === 'cyber_sanctum'
-            ? [0.88, 1.06, 0.98]
-            : [1.04, 1.0, 0.94];
-          this._drawMesh(
-            this.extModels.trainSubwayA,
-            this.extTextures.train,
-            x, 0.0, obs.z + len * 0.25,
-            0, 0, 0,
-            2.22, 2.96, len * 0.505,
-            trainTint,
-            [0.03, 0.03, 0.03],
-            1, 1, 1, 0.45, 34, 0.20
-          );
-          this._drawMesh(
-            this.extModels.trainSubwayB,
-            this.extTextures.train,
-            x, 0.0, obs.z - len * 0.25,
-            0, 0, 0,
-            2.22, 2.96, len * 0.505,
-            trainTint,
-            [0.03, 0.03, 0.03],
-            1, 1, 1, 0.45, 34, 0.20
-          );
-        } else {
-          const texSet = this._getTrainTextures(obs, biome);
+        const isExp = obs.kind === 'express_train';
+        const texSet = this._getTrainTextures(obs, biome);
 
-          // Front & rear bogie axles visible from front on rails
-          for (const wzOff of [-len * 0.34, len * 0.38]) {
-            this._drawMesh(this.meshes.box, this.textures.solid, x, 0.22, obs.z + wzOff, 0, 0, 0, 1.56, 0.18, 0.65, [0.14, 0.16, 0.2]);
-            for (const wxOff of [-0.68, 0.68]) {
-              this._drawMesh(this.meshes.cylinder, this.textures.solid, x + wxOff, 0.22, obs.z + wzOff, 0, 0, Math.PI * 0.5, 0.42, 0.16, 0.42, [0.28, 0.32, 0.38], [0, 0, 0], 1, 1, 1, 0.7, 32, 0.15);
-            }
+        // Front & rear bogie axles visible from front on rails
+        for (const wzOff of [-len * 0.34, len * 0.38]) {
+          this._drawMesh(this.meshes.box, this.textures.solid, x, 0.22, obs.z + wzOff, 0, 0, 0, 1.56, 0.18, 0.65, [0.14, 0.16, 0.2]);
+          for (const wxOff of [-0.68, 0.68]) {
+            this._drawMesh(this.meshes.cylinder, this.textures.solid, x + wxOff, 0.22, obs.z + wzOff, 0, 0, Math.PI * 0.5, 0.42, 0.16, 0.42, [0.28, 0.32, 0.38], [0, 0, 0], 1, 1, 1, 0.7, 32, 0.15);
           }
-
-          // Chamfered car body with world-bounded Z bevel (flush nose!)
-          this._drawMesh(this.meshes.trainBody, texSet.side, x, 0.25 + h * 0.5, obs.z, 0, 0, 0, w, h, len, [1, 1, 1], [0, 0, 0], Math.max(1, Math.round(len / 5)), 1, 1, 0.45, 36, 0.22);
-          this._drawMesh(this.meshes.bevelBox, this.textures.trainRoof, x, 2.98, obs.z, 0, 0, 0, w * 0.94, 0.16, len * 0.99, [1, 1, 1], [0, 0, 0], 1, 2, 1, 0.10, 20, 0.08);
-          for (const acZ of [-len * 0.24, len * 0.24]) {
-            this._drawMesh(this.meshes.bevelBox, this.textures.solid, x, 3.12, obs.z + acZ, 0, 0, 0, 1.15, 0.18, 1.7, [0.32, 0.36, 0.42]);
-          }
-
-          // Front panel flush against car body nose
-          this._drawMesh(this.meshes.box, texSet.front, x, 0.25 + h * 0.5, obs.z + len * 0.5 + 0.008, 0, 0, 0, w * 0.96, h * 0.94, 0.04, [1, 1, 1], obs.kind === 'express_train' ? [0.16, 0.08, 0.05] : [0.05, 0.05, 0.06], 1, 1, 1, 0.5, 40, 0.25);
-          this._drawMesh(this.meshes.bevelBox, this.textures.solid, x, 0.34, obs.z + len * 0.5 + 0.08, 0, 0, 0, w * 0.88, 0.24, 0.2, [0.16, 0.19, 0.24]);
         }
+
+        // Chamfered car body with world-bounded Z bevel (flush nose!)
+        this._drawMesh(this.meshes.trainBody, texSet.side, x, 0.25 + h * 0.5, obs.z, 0, 0, 0, w, h, len, [1, 1, 1], [0, 0, 0], Math.max(1, Math.round(len / 5)), 1, 1, 0.45, 36, 0.22);
+        this._drawMesh(this.meshes.bevelBox, this.textures.trainRoof, x, 2.98, obs.z, 0, 0, 0, w * 0.94, 0.16, len * 0.99, [1, 1, 1], [0, 0, 0], 1, 2, 1, 0.15, 22, 0.08);
+        for (const acZ of [-len * 0.24, len * 0.24]) {
+          this._drawMesh(this.meshes.bevelBox, this.textures.solid, x, 3.12, obs.z + acZ, 0, 0, 0, 1.15, 0.18, 1.7, [0.32, 0.36, 0.42]);
+        }
+        if (isExp) {
+          for (const s of [-w * 0.505, w * 0.505]) {
+            this._drawMesh(this.meshes.box, this.textures.solid, x + s, 1.35, obs.z, 0, 0, 0, 0.04, 0.14, len * 0.96, [0.98, 0.25, 0.22], [0.55, 0.1, 0.08]);
+          }
+        }
+
+        // Front panel flush against car body nose
+        this._drawMesh(this.meshes.box, texSet.front, x, 0.25 + h * 0.5, obs.z + len * 0.5 + 0.008, 0, 0, 0, w * 0.96, h * 0.94, 0.04, [1, 1, 1], isExp ? [0.16, 0.08, 0.05] : [0.05, 0.05, 0.06], 1, 1, 1, 0.5, 40, 0.25);
+        this._drawMesh(this.meshes.bevelBox, this.textures.solid, x, 0.34, obs.z + len * 0.5 + 0.08, 0, 0, 0, w * 0.92, 0.26, isExp ? 0.32 : 0.2, isExp ? [0.22, 0.14, 0.14] : [0.16, 0.19, 0.24]);
       } else if (obs.kind === 'ramp') {
         const len = obs.length || 5.0;
         const h = 2.85;
@@ -1396,42 +1339,22 @@ export class Renderer3D {
           this._drawMesh(this.meshes.bevelBox, this.textures.solid, x + rSide, h * 0.5 + 0.18, obs.z, slopeAngle, 0, 0, 0.1, 0.16, railLen, [0.95, 0.7, 0.15]);
         }
       } else if (obs.kind === 'barrier_low') {
-        if (this.extModels.constructionBarrier && this.extTextures.cityRoads) {
-          this._drawMesh(
-            this.extModels.constructionBarrier,
-            this.extTextures.cityRoads,
-            x, 0.0, obs.z,
-            0, Math.PI * 0.5, 0,
-            0.58, 1.08, 2.24,
-            [1.05, 1.02, 0.96],
-            [0.06, 0.04, 0.01],
-            1, 1, 1, 0.35, 28, 0.14
-          );
-        } else {
-          for (const postSide of [-0.95, 0.95]) {
-            this._drawMesh(this.meshes.bevelBox, this.textures.solid, x + postSide, 0.07, obs.z, 0, 0, 0, 0.32, 0.14, 0.32, [0.14, 0.16, 0.2]);
-            this._drawMesh(this.meshes.cylinder, this.textures.solid, x + postSide, 0.55, obs.z, 0, 0, 0, 0.16, 1.0, 0.16, [0.22, 0.25, 0.3]);
-          }
-          this._drawMesh(this.meshes.bevelBox, this.textures.barrier, x, 0.72, obs.z, 0, 0, 0, 2.15, 0.72, 0.36, [1, 1, 1], [0.1, 0.06, 0.02], 1, 1, 1, 0.35, 28, 0.14);
+        for (const postSide of [-0.96, 0.96]) {
+          this._drawMesh(this.meshes.bevelBox, this.textures.solid, x + postSide, 0.07, obs.z, 0, 0, 0, 0.32, 0.14, 0.36, [0.14, 0.16, 0.2]);
+          this._drawMesh(this.meshes.bevelBox, this.textures.solid, x + postSide, 0.55, obs.z, 0, 0, 0, 0.15, 0.96, 0.18, [0.22, 0.25, 0.3]);
+          this._drawMesh(this.meshes.sphere, this.textures.solid, x + postSide, 1.05, obs.z, 0, 0, 0, 0.16, 0.16, 0.16, [0.98, 0.68, 0.15], [0.5, 0.28, 0.04]);
         }
+        this._drawMesh(this.meshes.bevelBox, this.textures.barrier, x, 0.72, obs.z, 0, 0, 0, 2.18, 0.70, 0.34, [1, 1, 1], [0.08, 0.05, 0.01], 1, 1, 1, 0.4, 30, 0.16);
       } else if (obs.kind === 'barrier_high') {
         for (const postSide of [-0.95, 0.95]) {
-          if (this.extModels.columnLarge && this.extTextures.graveyard) {
-            this._drawMesh(this.extModels.columnLarge, this.extTextures.graveyard, x + postSide, 0.0, obs.z, 0, 0, 0, 0.48, 2.85, 0.48, this.activeStoneColor, [0, 0, 0], 1, 1, 1, 0.25, 24, 0.1);
-          } else {
-            this._drawMesh(this.meshes.bevelBox, this.textures.solid, x + postSide, 0.08, obs.z, 0, 0, 0, 0.36, 0.16, 0.36, [0.14, 0.16, 0.2]);
-            this._drawMesh(this.meshes.cylinder, this.textures.templeStone, x + postSide, 1.45, obs.z, 0, 0, 0, 0.22, 2.75, 0.22, this.activeStoneColor);
-          }
+          this._drawMesh(this.meshes.bevelBox, this.textures.solid, x + postSide, 0.08, obs.z, 0, 0, 0, 0.36, 0.16, 0.36, [0.14, 0.16, 0.2]);
+          this._drawMesh(this.meshes.cylinder, this.textures.templeStone, x + postSide, 1.45, obs.z, 0, 0, 0, 0.22, 2.75, 0.22, this.activeStoneColor, [0, 0, 0], 1, 1.4, 1, 0.2, 24, 0.1);
         }
-        this._drawMesh(this.meshes.bevelBox, this.textures.barrier, x, 2.1, obs.z, 0, 0, 0, 2.25, 1.25, 0.45, [1, 1, 1], [0.12, 0.08, 0.02], 1, 1, 1, 0.35, 28, 0.15);
+        this._drawMesh(this.meshes.bevelBox, this.textures.barrier, x, 2.1, obs.z, 0, 0, 0, 2.25, 1.25, 0.45, [1, 1, 1], [0.1, 0.06, 0.02], 1, 1, 1, 0.4, 30, 0.16);
       } else if (obs.kind === 'totem') {
-        if (this.extModels.columnLarge && this.extTextures.graveyard) {
-          this._drawMesh(this.extModels.columnLarge, this.extTextures.graveyard, x, 0.0, obs.z, 0, 0, 0, 1.45, 3.25, 1.45, this.activeStoneColor, [0, 0, 0], 1, 1, 1, 0.24, 24, 0.12);
-        } else {
-          this._drawMesh(this.meshes.bevelBox, this.textures.templeStone, x, 0.28, obs.z, 0, 0, 0, 1.65, 0.56, 1.65, this.activeStoneColor, [0, 0, 0], 0.6, 0.3);
-          this._drawMesh(this.meshes.cylinder, this.textures.templeStone, x, 1.8, obs.z, 0, 0, 0, 1.18, 2.7, 1.18, this.activeStoneColor, [0, 0, 0], 1, 1.2);
-          this._drawMesh(this.meshes.bevelBox, this.textures.solid, x, 3.18, obs.z, 0, 0, 0, 1.38, 0.24, 1.38, this.activeAccentColor, [this.activeAccentColor[0] * 0.2, this.activeAccentColor[1] * 0.2, this.activeAccentColor[2] * 0.2]);
-        }
+        this._drawMesh(this.meshes.bevelBox, this.textures.templeStone, x, 0.28, obs.z, 0, 0, 0, 1.65, 0.56, 1.65, this.activeStoneColor, [0, 0, 0], 0.6, 0.3);
+        this._drawMesh(this.meshes.cylinder, this.textures.templeStone, x, 1.8, obs.z, 0, 0, 0, 1.18, 2.7, 1.18, this.activeStoneColor, [0, 0, 0], 1, 1.2);
+        this._drawMesh(this.meshes.bevelBox, this.textures.solid, x, 3.18, obs.z, 0, 0, 0, 1.38, 0.24, 1.38, this.activeAccentColor, [this.activeAccentColor[0] * 0.2, this.activeAccentColor[1] * 0.2, this.activeAccentColor[2] * 0.2]);
         const topMesh = this.extModels.jewel || this.meshes.octahedron;
         const topTex = this.extModels.jewel && this.extTextures.platformer ? this.extTextures.platformer : this.textures.solid;
         this._drawMesh(topMesh, topTex, x, 3.72, obs.z, 0, scene.time * 2.4, 0, 0.9, 1.0, 0.9, this.activeAccentColor, [this.activeAccentColor[0] * 0.22, this.activeAccentColor[1] * 0.22, this.activeAccentColor[2] * 0.22], 1, 1, 1, 0.45, 28, 0.28);
@@ -1620,7 +1543,92 @@ export class Renderer3D {
         this._renderHoverboardModel(board, px, py + 0.18 + Math.sin(scene.time * 12) * 0.035, pz, 0, boardYaw, leanZ, 1.95);
       }
 
-      if (isRolling) {
+      const charEntry = this.charModels ? this.charModels[runner.id] : null;
+      if (charEntry && this.extTextures[charEntry.texKey]) {
+        const model = charEntry.model;
+        const isCrashing = scene.state === 'crashing' || scene.state === 'gameover';
+        let animName = 'sprint';
+        let animTime = scene.runAnim * 0.14;
+        let loopAnim = true;
+
+        if (isMenu) {
+          animName = model.hasAnimation('idle') ? 'idle' : 'sprint';
+          animTime = scene.time;
+        } else if (isCrashing) {
+          animName = model.hasAnimation('die') ? 'die' : 'crouch';
+          animTime = 0.35;
+          loopAnim = false;
+        } else if (isRolling) {
+          animName = model.hasAnimation('crouch') ? 'crouch' : 'sprint';
+          animTime = scene.time * 1.4;
+        } else if (isBoard) {
+          if (!p.grounded && model.hasAnimation('skate-air')) {
+            animName = 'skate-air';
+          } else if (model.hasAnimation('skate')) {
+            animName = 'skate';
+          } else {
+            animName = p.grounded ? 'idle' : 'jump';
+          }
+          animTime = scene.time * 1.25;
+        } else if (isJetpack) {
+          animName = model.hasAnimation('fall') ? 'fall' : 'jump';
+          animTime = scene.time * 1.1;
+        } else if (!p.grounded) {
+          animName = p.vy >= 0 ? 'jump' : (model.hasAnimation('fall') ? 'fall' : 'jump');
+          animTime = scene.time * 1.2;
+        }
+
+        if (!model.hasAnimation(animName)) {
+          animName = model.hasAnimation('sprint') ? 'sprint' : 'idle';
+        }
+        model.updatePose(this.gl, animName, animTime, loopAnim);
+
+        const charHeight = 1.66;
+        const baseScale = charHeight * model.unitScale;
+        const squash = scene.player.landSquash || 0;
+        const sY = baseScale * (1 - squash * 0.14);
+        const sXZ = baseScale * (1 + squash * 0.10);
+        const surfYaw = isBoard ? (model.hasAnimation('skate') ? 0.35 : 0.95) : 0;
+        const rootYaw = (isMenu ? 0.22 : Math.PI) + surfYaw;
+        const pitchX = isCrashing ? 0.32 : isJetpack ? 0.42 : 0;
+        const rollZ = isMenu ? 0 : -leanZ;
+        const boardLift = isBoard ? 0.22 + Math.sin(scene.time * 12) * 0.035 : 0;
+        const modelY = py + boardLift + charHeight * model.groundOffset;
+
+        composeTRS(this.rootMat, px, modelY, pz, pitchX, rootYaw, rollZ, sXZ, sY, sXZ);
+        this._drawMeshMatrix(
+          model.mesh,
+          this.extTextures[charEntry.texKey],
+          this.rootMat,
+          1, 1, 1,
+          [1, 1, 1],
+          isCrashing ? [0.18, 0.05, 0.05] : [0.02, 0.02, 0.03],
+          1, 1, 1,
+          0.24, 24, 0.32
+        );
+
+        if (isJetpack) {
+          const jpY = modelY + charHeight * 0.56;
+          composeTRS(this.subMat, px, jpY, pz + 0.26, 0.32, Math.PI, rollZ, 1, 1, 1);
+          this._drawChild(this.subMat, this.meshes.bevelBox, this.textures.solid, 0, 0, 0, 0, 0, 0, 0.36, 0.44, 0.18, [0.95, 0.48, 0.12]);
+          const flameLen = 0.62 + Math.sin(scene.time * 28) * 0.15;
+          for (const side of [-0.14, 0.14]) {
+            this._drawChild(this.subMat, this.meshes.cone, this.textures.solid, side, -0.36, 0.12, Math.PI, 0, 0, 0.2, flameLen, 0.2, [1.0, 0.58, 0.12], [1.0, 0.48, 0.08]);
+            this._drawChild(this.subMat, this.meshes.cone, this.textures.solid, side, -0.30, 0.12, Math.PI, 0, 0, 0.11, flameLen * 0.6, 0.11, [1, 1, 0.85], [1, 0.95, 0.6]);
+          }
+        }
+        if (scene.sneakersTimer > 0) {
+          this._drawMesh(this.meshes.torus, this.textures.solid, px, py + 0.12, pz, 0, scene.time * 6, 0, 0.55, 0.35, 0.55, [0.18, 0.95, 0.48], [0.12, 0.55, 0.24]);
+        }
+        if (scene.magnetTimer > 0) {
+          const mx = px + Math.cos(scene.time * 4) * 0.65;
+          const my = modelY + 1.05 + Math.sin(scene.time * 5) * 0.1;
+          this._drawMesh(this.meshes.torus, this.textures.solid, mx, my, pz, 0, scene.time * 4, 0, 0.42, 0.42, 0.42, [0.98, 0.24, 0.34], [0.5, 0.1, 0.15]);
+        }
+        if (scene.multiplierTimer > 0) {
+          this._drawMesh(this.meshes.torus, this.textures.solid, px, py + 0.2, pz, 0.25, scene.time * 5, 0.2, 1.35, 1.35, 1.35, [0.75, 0.42, 1.0], [0.45, 0.2, 0.65]);
+        }
+      } else if (isRolling) {
         // Deterministic Tucked Roll starting cleanly at phase 0 + fitted sneakers
         const rollAngle = -(0.68 - p.rollTimer) * 14;
         composeTRS(this.rootMat, px, py + 0.56, pz, rollAngle, 0, leanZ, 1, 1, 1);
@@ -1663,7 +1671,7 @@ export class Renderer3D {
         const isNyx = runner.id === 'nyx';
         const isTarek = runner.id === 'tarek';
         const isAegis = runner.id === 'aegis09';
-        this._drawChild(this.rootMat, this.meshes.taperedTorso, this.textures.runnerJacket, 0, 0.06, 0, 0, 0, 0, isAegis ? 0.60 : isNyx ? 0.44 : 0.54, 0.62, 0.32, runner.bodyColor, [0, 0, 0], isAegis ? 0.58 : 0.26, 30, 0.22);
+        this._drawChild(this.rootMat, this.meshes.taperedTorso, this.textures.runnerJacket, 0, 0.06, 0, 0, 0, 0, isAegis ? 0.50 : isNyx ? 0.38 : 0.44, 0.62, 0.30, runner.bodyColor, [0, 0, 0], isAegis ? 0.58 : 0.26, 30, 0.22);
         this._drawChild(this.rootMat, this.meshes.bevelBox, this.textures.solid, 0, 0.04, -0.165, 0, 0, 0, 0.065, 0.48, 0.03, runner.visorColor, [runner.visorColor[0] * 0.25, runner.visorColor[1] * 0.25, runner.visorColor[2] * 0.25]);
         this._drawChild(this.rootMat, this.meshes.torus, this.textures.solid, 0, 0.36, 0.01, 0.12, 0, 0, 0.28, 0.13, 0.26, runner.trimColor);
         this._drawChild(this.rootMat, this.meshes.bevelBox, this.textures.solid, 0, -0.28, 0, 0, 0, 0, isNyx ? 0.36 : 0.43, 0.10, 0.29, runner.trimColor);
@@ -1749,7 +1757,7 @@ export class Renderer3D {
             : isAir
             ? -0.65
             : -0.65 - Math.max(0, swing) * 0.45;
-          const shX = side * (isNyx ? 0.24 : 0.27);
+          const shX = side * (isNyx ? 0.20 : 0.23);
           const shY = 0.24;
           const upperLen = 0.27;
           const foreLen = 0.24;
@@ -1840,75 +1848,100 @@ export class Renderer3D {
       const wStride = Math.sin(scene.runAnim * 0.95);
       const isCatching = scene.state === 'crashing' || scene.state === 'revive' || scene.state === 'gameover';
 
-      composeTRS(this.rootMat, wx, wy + 1.04, wz, isCatching ? 0.32 : 0.16, 0, 0, 0.84, 0.84, 0.84);
+      const wardenEntry = this.charModels ? this.charModels.warden : null;
+      if (wardenEntry && this.extTextures[wardenEntry.texKey]) {
+        const wModel = wardenEntry.model;
+        const wAnim = isCatching && wModel.hasAnimation('attack-melee-right')
+          ? 'attack-melee-right'
+          : (wModel.hasAnimation('sprint') ? 'sprint' : 'idle');
+        const wTime = isCatching ? 0.28 : scene.runAnim * 0.16;
+        wModel.updatePose(this.gl, wAnim, wTime, !isCatching);
 
-      // V-Tapered Obsidian Armor Torso + Back Spine Crest + Dorsal Crimson Core + Flowing War Mantle
-      this._drawChild(this.rootMat, this.meshes.taperedTorso, this.textures.armorDark, 0, 0.04, 0, 0, 0, 0, 0.94, 0.86, 0.48, [1, 1, 1], [0.06, 0.02, 0.01], 0.45, 36, 0.25);
-      this._drawChild(this.rootMat, this.meshes.bevelBox, this.textures.solid, 0, 0.10, 0.24, 0, 0, 0, 0.14, 0.56, 0.10, [0.88, 0.62, 0.16]);
-      this._drawChild(this.rootMat, this.meshes.octahedron, this.textures.solid, 0, 0.16, 0.30, 0, 0, 0, 0.18, 0.24, 0.10, [1.0, 0.24, 0.12], [0.9, 0.2, 0.08]);
-      this._drawChild(this.rootMat, this.meshes.bevelBox, this.textures.solid, 0, -0.40, 0, 0, 0, 0, 0.66, 0.14, 0.40, [0.88, 0.62, 0.16]);
+        const wHeight = 2.15;
+        const wScale = wHeight * wModel.unitScale;
+        const wBaseY = wy + wHeight * wModel.groundOffset;
+        composeTRS(this.rootMat, wx, wBaseY, wz, isCatching ? 0.22 : 0.08, Math.PI, 0, wScale, wScale, wScale);
+        this._drawMeshMatrix(
+          wModel.mesh,
+          this.extTextures[wardenEntry.texKey],
+          this.rootMat,
+          1, 1, 1,
+          [1, 1, 1],
+          [0.04, 0.02, 0.02],
+          1, 1, 1,
+          0.25, 24, 0.35
+        );
+      } else {
+        composeTRS(this.rootMat, wx, wy + 1.04, wz, isCatching ? 0.32 : 0.16, 0, 0, 0.84, 0.84, 0.84);
 
-      const mantleSway = Math.sin(scene.runAnim * 0.95) * 0.10;
-      for (const [mx, mr, mp] of [[-0.22, 0.15, 0.04], [0, 0, 0], [0.22, -0.15, -0.04]]) {
-        this._drawChild(this.rootMat, this.meshes.taperedCape, this.textures.armorDark, mx, -0.10, 0.30, 0.24 + mantleSway + mp, 0, mr, 0.34, 0.96, 0.04, [1, 1, 1], [0.06, 0.02, 0.01]);
-      }
+        // V-Tapered Obsidian Armor Torso + Back Spine Crest + Dorsal Crimson Core + Flowing War Mantle
+        this._drawChild(this.rootMat, this.meshes.taperedTorso, this.textures.armorDark, 0, 0.04, 0, 0, 0, 0, 0.94, 0.86, 0.48, [1, 1, 1], [0.06, 0.02, 0.01], 0.45, 36, 0.25);
+        this._drawChild(this.rootMat, this.meshes.bevelBox, this.textures.solid, 0, 0.10, 0.24, 0, 0, 0, 0.14, 0.56, 0.10, [0.88, 0.62, 0.16]);
+        this._drawChild(this.rootMat, this.meshes.octahedron, this.textures.solid, 0, 0.16, 0.30, 0, 0, 0, 0.18, 0.24, 0.10, [1.0, 0.24, 0.12], [0.9, 0.2, 0.08]);
+        this._drawChild(this.rootMat, this.meshes.bevelBox, this.textures.solid, 0, -0.40, 0, 0, 0, 0, 0.66, 0.14, 0.40, [0.88, 0.62, 0.16]);
 
-      // Armored Neck + Rounded Sentinel Helm + Curved Crest & Bronze Horns
-      this._drawChild(this.rootMat, this.meshes.cylinder, this.textures.armorDark, 0, 0.54, 0, 0, 0, 0, 0.32, 0.20, 0.32, [1, 1, 1]);
-      const wHead = this.wardenHeadMat;
-      composeTRS(this.subMat, 0, 0.78, -0.04, 0, 0, 0, 1, 1, 1);
-      multiplyMat4(wHead, this.rootMat, this.subMat);
-      this._drawChild(wHead, this.meshes.sphere, this.textures.armorDark, 0, 0, 0, 0, 0, 0, 0.48, 0.50, 0.50, [1, 1, 1], [0.05, 0.02, 0.01]);
-      this._drawChild(wHead, this.meshes.bevelBox, this.textures.solid, 0, 0.26, 0.02, 0, 0, 0, 0.12, 0.18, 0.48, [0.88, 0.62, 0.16]);
-      this._drawChild(wHead, this.meshes.bevelBox, this.textures.solid, 0, 0.02, -0.24, 0, 0, 0, 0.32, 0.08, 0.05, [1.0, 0.2, 0.1], [0.95, 0.2, 0.1]);
-      for (const side of [-1, 1]) {
-        this._drawChild(wHead, this.meshes.cone, this.textures.solid, side * 0.26, 0.20, 0, 0, 0, side * -0.52, 0.13, 0.38, 0.13, [0.88, 0.62, 0.16]);
-      }
-
-      // Contoured Rounded Pauldrons, Articulated 2-Segment Arms + Gauntlets & Held Relic Staff
-      let rHandX = 0.60;
-      let rHandY = 0.05;
-      let rHandZ = -0.20;
-      for (const side of [-1, 1]) {
-        const aSwing = isCatching ? -1.1 : wStride * side * 0.65;
-        const shX = side * 0.54;
-        const shY = 0.38;
-        const elbX = shX + side * 0.06;
-        const elbY = shY - Math.cos(aSwing) * 0.34;
-        const elbZ = Math.sin(aSwing) * 0.34;
-        const fAng = aSwing - 0.55;
-        const hx = elbX;
-        const hy = elbY - Math.cos(fAng) * 0.32;
-        const hz = elbZ + Math.sin(fAng) * 0.32;
-        if (side === 1) {
-          rHandX = hx;
-          rHandY = hy;
-          rHandZ = hz;
+        const mantleSway = Math.sin(scene.runAnim * 0.95) * 0.10;
+        for (const [mx, mr, mp] of [[-0.22, 0.15, 0.04], [0, 0, 0], [0.22, -0.15, -0.04]]) {
+          this._drawChild(this.rootMat, this.meshes.taperedCape, this.textures.armorDark, mx, -0.10, 0.30, 0.24 + mantleSway + mp, 0, mr, 0.34, 0.96, 0.04, [1, 1, 1], [0.06, 0.02, 0.01]);
         }
-        this._drawChild(this.rootMat, this.meshes.sphere, this.textures.armorDark, shX, shY, 0, 0, 0, 0, 0.36, 0.28, 0.38, [1, 1, 1]);
-        this._drawSegment(this.rootMat, this.meshes.capsule, this.textures.armorDark, shX, shY, 0, elbX, elbY, elbZ, 0.24, [1, 1, 1]);
-        this._drawChild(this.rootMat, this.meshes.sphere, this.textures.armorDark, elbX, elbY, elbZ, 0, 0, 0, 0.21, 0.21, 0.21, [1, 1, 1]);
-        this._drawSegment(this.rootMat, this.meshes.capsule, this.textures.armorDark, elbX, elbY, elbZ, hx, hy, hz, 0.21, [1, 1, 1]);
-        this._drawChild(this.rootMat, this.meshes.bevelBox, this.textures.solid, hx, hy, hz, 0, 0, 0, 0.18, 0.20, 0.16, [0.88, 0.62, 0.16]);
-      }
-      // Relic Staff gripped strictly inside animated right gauntlet
-      const sButtX = rHandX - 0.08;
-      const sButtY = rHandY - 0.72;
-      const sButtZ = rHandZ + 0.16;
-      const sTipX = rHandX + 0.14;
-      const sTipY = rHandY + 1.00;
-      const sTipZ = rHandZ - 0.30;
-      this._drawSegment(this.rootMat, this.meshes.cylinder, this.textures.solid, sButtX, sButtY, sButtZ, sTipX, sTipY, sTipZ, 0.09, [0.88, 0.62, 0.16], [0.12, 0.06, 0.01], 0.02);
-      this._drawChild(this.rootMat, this.meshes.torus, this.textures.solid, sTipX, sTipY, sTipZ, 0, 0, 0, 0.20, 0.12, 0.20, [0.88, 0.62, 0.16]);
-      this._drawChild(this.rootMat, this.meshes.octahedron, this.textures.solid, sTipX, sTipY + 0.16, sTipZ, 0, scene.time * 4, 0, 0.26, 0.34, 0.26, [1.0, 0.28, 0.12], [0.95, 0.24, 0.1]);
 
-      // Articulated Rim-Lit Armored Greaves, Bronze Knee Guards & Heavy Boots
-      for (const side of [-1, 1]) {
-        const lSwing = isCatching ? 0 : -wStride * side * 0.75;
-        this._drawChild(this.rootMat, this.meshes.capsule, this.textures.armorDark, side * 0.24, -0.68, -lSwing * 0.18, lSwing, 0, 0, 0.28, 0.76, 0.28, [0.42, 0.38, 0.44], [0, 0, 0], 0.65, 36, 0.45);
-        this._drawChild(this.rootMat, this.meshes.bevelBox, this.textures.solid, side * 0.24, -0.68, -lSwing * 0.18 - 0.14, lSwing, 0, 0, 0.18, 0.16, 0.08, [0.88, 0.62, 0.16]);
-        this._drawChild(this.rootMat, this.meshes.bevelBox, this.textures.solid, side * 0.24, -1.04, -lSwing * 0.22 - 0.07, 0, 0, 0, 0.30, 0.22, 0.44, [0.36, 0.34, 0.40], [0, 0, 0], 0.65, 36, 0.45);
-        this._drawChild(this.rootMat, this.meshes.bevelBox, this.textures.solid, side * 0.24, -1.04, -lSwing * 0.22 + 0.15, 0, 0, 0, 0.26, 0.14, 0.06, [0.88, 0.62, 0.16]);
+        // Armored Neck + Rounded Sentinel Helm + Curved Crest & Bronze Horns
+        this._drawChild(this.rootMat, this.meshes.cylinder, this.textures.armorDark, 0, 0.54, 0, 0, 0, 0, 0.32, 0.20, 0.32, [1, 1, 1]);
+        const wHead = this.wardenHeadMat;
+        composeTRS(this.subMat, 0, 0.78, -0.04, 0, 0, 0, 1, 1, 1);
+        multiplyMat4(wHead, this.rootMat, this.subMat);
+        this._drawChild(wHead, this.meshes.sphere, this.textures.armorDark, 0, 0, 0, 0, 0, 0, 0.48, 0.50, 0.50, [1, 1, 1], [0.05, 0.02, 0.01]);
+        this._drawChild(wHead, this.meshes.bevelBox, this.textures.solid, 0, 0.26, 0.02, 0, 0, 0, 0.12, 0.18, 0.48, [0.88, 0.62, 0.16]);
+        this._drawChild(wHead, this.meshes.bevelBox, this.textures.solid, 0, 0.02, -0.24, 0, 0, 0, 0.32, 0.08, 0.05, [1.0, 0.2, 0.1], [0.95, 0.2, 0.1]);
+        for (const side of [-1, 1]) {
+          this._drawChild(wHead, this.meshes.cone, this.textures.solid, side * 0.26, 0.20, 0, 0, 0, side * -0.52, 0.13, 0.38, 0.13, [0.88, 0.62, 0.16]);
+        }
+
+        // Contoured Rounded Pauldrons, Articulated 2-Segment Arms + Gauntlets & Held Relic Staff
+        let rHandX = 0.60;
+        let rHandY = 0.05;
+        let rHandZ = -0.20;
+        for (const side of [-1, 1]) {
+          const aSwing = isCatching ? -1.1 : wStride * side * 0.65;
+          const shX = side * 0.54;
+          const shY = 0.38;
+          const elbX = shX + side * 0.06;
+          const elbY = shY - Math.cos(aSwing) * 0.34;
+          const elbZ = Math.sin(aSwing) * 0.34;
+          const fAng = aSwing - 0.55;
+          const hx = elbX;
+          const hy = elbY - Math.cos(fAng) * 0.32;
+          const hz = elbZ + Math.sin(fAng) * 0.32;
+          if (side === 1) {
+            rHandX = hx;
+            rHandY = hy;
+            rHandZ = hz;
+          }
+          this._drawChild(this.rootMat, this.meshes.sphere, this.textures.armorDark, shX, shY, 0, 0, 0, 0, 0.36, 0.28, 0.38, [1, 1, 1]);
+          this._drawSegment(this.rootMat, this.meshes.capsule, this.textures.armorDark, shX, shY, 0, elbX, elbY, elbZ, 0.24, [1, 1, 1]);
+          this._drawChild(this.rootMat, this.meshes.sphere, this.textures.armorDark, elbX, elbY, elbZ, 0, 0, 0, 0.21, 0.21, 0.21, [1, 1, 1]);
+          this._drawSegment(this.rootMat, this.meshes.capsule, this.textures.armorDark, elbX, elbY, elbZ, hx, hy, hz, 0.21, [1, 1, 1]);
+          this._drawChild(this.rootMat, this.meshes.bevelBox, this.textures.solid, hx, hy, hz, 0, 0, 0, 0.18, 0.20, 0.16, [0.88, 0.62, 0.16]);
+        }
+        // Relic Staff gripped strictly inside animated right gauntlet
+        const sButtX = rHandX - 0.08;
+        const sButtY = rHandY - 0.72;
+        const sButtZ = rHandZ + 0.16;
+        const sTipX = rHandX + 0.14;
+        const sTipY = rHandY + 1.00;
+        const sTipZ = rHandZ - 0.30;
+        this._drawSegment(this.rootMat, this.meshes.cylinder, this.textures.solid, sButtX, sButtY, sButtZ, sTipX, sTipY, sTipZ, 0.09, [0.88, 0.62, 0.16], [0.12, 0.06, 0.01], 0.02);
+        this._drawChild(this.rootMat, this.meshes.torus, this.textures.solid, sTipX, sTipY, sTipZ, 0, 0, 0, 0.20, 0.12, 0.20, [0.88, 0.62, 0.16]);
+        this._drawChild(this.rootMat, this.meshes.octahedron, this.textures.solid, sTipX, sTipY + 0.16, sTipZ, 0, scene.time * 4, 0, 0.26, 0.34, 0.26, [1.0, 0.28, 0.12], [0.95, 0.24, 0.1]);
+
+        // Articulated Rim-Lit Armored Greaves, Bronze Knee Guards & Heavy Boots
+        for (const side of [-1, 1]) {
+          const lSwing = isCatching ? 0 : -wStride * side * 0.75;
+          this._drawChild(this.rootMat, this.meshes.capsule, this.textures.armorDark, side * 0.24, -0.68, -lSwing * 0.18, lSwing, 0, 0, 0.28, 0.76, 0.28, [0.42, 0.38, 0.44], [0, 0, 0], 0.65, 36, 0.45);
+          this._drawChild(this.rootMat, this.meshes.bevelBox, this.textures.solid, side * 0.24, -0.68, -lSwing * 0.18 - 0.14, lSwing, 0, 0, 0.18, 0.16, 0.08, [0.88, 0.62, 0.16]);
+          this._drawChild(this.rootMat, this.meshes.bevelBox, this.textures.solid, side * 0.24, -1.04, -lSwing * 0.22 - 0.07, 0, 0, 0, 0.30, 0.22, 0.44, [0.36, 0.34, 0.40], [0, 0, 0], 0.65, 36, 0.45);
+          this._drawChild(this.rootMat, this.meshes.bevelBox, this.textures.solid, side * 0.24, -1.04, -lSwing * 0.22 + 0.15, 0, 0, 0, 0.26, 0.14, 0.06, [0.88, 0.62, 0.16]);
+        }
       }
     }
   }
@@ -1975,16 +2008,13 @@ export class Renderer3D {
     sortedChunks.sort((a, b) => a.zCenter - b.zCenter);
     const biome = scene.biome;
     if (!biome.hasCeiling && biome.id === 'jungle_metro') {
-      const hasExtPalm = Boolean(this.extModels.palmBend && this.extTextures.pirate);
       for (const chunk of sortedChunks) {
         const cz = chunk.zCenter;
         if (chunk.id % 2 === 0 && chunk.type !== 'turn_left' && chunk.type !== 'turn_right' && chunk.type !== 'turn_fork') {
-          if (!hasExtPalm) {
-            for (const side of [-1, 1]) {
-              const sx = side * 8.4;
-              this._drawMesh(this.meshes.palmFrond, this.textures.palmAlpha, sx + side * 0.35, 4.75, cz, 0, chunk.id * 0.7, 0, 4.4, 3.2, 4.4, [1, 1, 1], [0, 0, 0], 1, 1, 1, 0.16, 18, 0.15);
-              this._drawMesh(this.meshes.palmFrond, this.textures.palmAlpha, sx + side * 0.35, 4.95, cz, 0, chunk.id * 0.7 + 0.42, 0, 3.6, 2.6, 3.6, [1.05, 1.08, 0.92], [0, 0, 0], 1, 1, 1, 0.16, 18, 0.15);
-            }
+          for (const side of [-1, 1]) {
+            const sx = side * 8.4 - side * 0.78;
+            this._drawMesh(this.meshes.palmFrond, this.textures.palmAlpha, sx, 5.45, cz, 0, chunk.id * 0.7, 0, 4.4, 3.2, 4.4, [0.78, 0.92, 0.74], [0, 0, 0], 1, 1, 1, 0.16, 18, 0.15);
+            this._drawMesh(this.meshes.palmFrond, this.textures.palmAlpha, sx, 5.65, cz, 0, chunk.id * 0.7 + 0.42, 0, 3.6, 2.6, 3.6, [0.88, 0.98, 0.76], [0, 0, 0], 1, 1, 1, 0.16, 18, 0.15);
           }
           const vineSway = Math.sin(scene.time * 1.8 + cz * 0.2) * 0.04;
           this._drawMesh(this.meshes.vineCurtain, this.textures.vineAlpha, -1.75, 9.55, cz, 0, 0, 0.22 + vineSway, 1.25, 1.35 + (chunk.id % 2) * 0.35, 1.0, [1, 1, 1], [0, 0, 0], 1, 1, 1, 0.1, 12, 0.08);
