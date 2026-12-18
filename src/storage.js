@@ -1,5 +1,22 @@
 const STORAGE_KEY = 'dfwsubtemp_save_v1';
 
+const TUTORIAL_ACTIONS = ['lane', 'coin', 'jump', 'roll', 'turn', 'board', 'fever'];
+
+function localDayStamp(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function previousDayStamp(date = new Date()) {
+  return localDayStamp(new Date(date.getFullYear(), date.getMonth(), date.getDate() - 1));
+}
+
+function dailyChestCoins(streak) {
+  return 100 + Math.min(6, Math.max(0, streak - 1)) * 25;
+}
+
 function createInitialMissions(templates, tier = 0) {
   const picked = templates.slice(0, 3);
   return picked.map((tpl) => {
@@ -43,7 +60,25 @@ function defaultState(gameData) {
       totalDistance: 0,
       totalPerfectTurns: 0,
       bestNearMissCombo: 0,
+      totalChests: 0,
       history: []
+    },
+    tutorial: {
+      runsSeen: 0,
+      done: false,
+      actions: {
+        lane: false,
+        coin: false,
+        jump: false,
+        roll: false,
+        turn: false,
+        board: false,
+        fever: false
+      }
+    },
+    dailyChest: {
+      lastClaimDay: '',
+      streak: 0
     },
     prefs: {
       sfxEnabled: true,
@@ -76,8 +111,19 @@ export class SaveStore {
           ...(parsed.records || {}),
           history: Array.isArray(parsed.records?.history) ? parsed.records.history.slice(0, 10) : []
         },
+        tutorial: {
+          ...base.tutorial,
+          ...(parsed.tutorial || {}),
+          actions: { ...base.tutorial.actions, ...(parsed.tutorial?.actions || {}) }
+        },
+        dailyChest: { ...base.dailyChest, ...(parsed.dailyChest || {}) },
         prefs: { ...base.prefs, ...(parsed.prefs || {}) }
       };
+      merged.tutorial.done = Boolean(merged.tutorial.done);
+      merged.tutorial.runsSeen = Math.max(0, Number(merged.tutorial.runsSeen) || 0);
+      merged.dailyChest.streak = Math.max(0, Number(merged.dailyChest.streak) || 0);
+      merged.dailyChest.lastClaimDay =
+        typeof merged.dailyChest.lastClaimDay === 'string' ? merged.dailyChest.lastClaimDay : '';
       if (!Array.isArray(merged.unlockedRunners) || !merged.unlockedRunners.includes('kael')) {
         merged.unlockedRunners = ['kael'];
       }
@@ -200,6 +246,70 @@ export class SaveStore {
     this.state.hoverboards += count;
     this.save();
     return { ok: true, hoverboards: this.state.hoverboards };
+  }
+
+  get tutorialActive() {
+    const tut = this.state.tutorial;
+    return Boolean(tut && !tut.done && tut.runsSeen <= 3);
+  }
+
+  beginTutorialRun() {
+    const tut = this.state.tutorial;
+    if (!tut || tut.done) return;
+    tut.runsSeen = Math.min(50, (tut.runsSeen || 0) + 1);
+    this.save();
+  }
+
+  finishTutorialRun() {
+    const tut = this.state.tutorial;
+    if (!tut || tut.done) return;
+    if (TUTORIAL_ACTIONS.every((key) => tut.actions[key]) || tut.runsSeen >= 3) {
+      tut.done = true;
+      this.save();
+    }
+  }
+
+  markTutorialAction(key) {
+    const tut = this.state.tutorial;
+    if (!tut || tut.done) return false;
+    if (!TUTORIAL_ACTIONS.includes(key) || tut.actions[key]) return false;
+    tut.actions[key] = true;
+    if (TUTORIAL_ACTIONS.every((k) => tut.actions[k])) {
+      tut.done = true;
+    }
+    this.save();
+    return true;
+  }
+
+  getDailyChestStatus(now = new Date()) {
+    const daily = this.state.dailyChest || { lastClaimDay: '', streak: 0 };
+    const today = localDayStamp(now);
+    const ready = daily.lastClaimDay !== today;
+    const streak = daily.lastClaimDay === previousDayStamp(now) ? (daily.streak || 0) + 1 : 1;
+    return {
+      ready,
+      claimedToday: !ready,
+      streak,
+      lastClaimDay: daily.lastClaimDay || '',
+      coins: dailyChestCoins(streak),
+      gems: 1,
+      hoverboards: 1
+    };
+  }
+
+  claimDailyChest(now = new Date()) {
+    const status = this.getDailyChestStatus(now);
+    if (!status.ready) {
+      return { ok: false, reason: "Coffre d\u00e9j\u00e0 ouvert aujourd'hui. Revenez demain !" };
+    }
+    const reward = { coins: status.coins, gems: status.gems, hoverboards: status.hoverboards };
+    this.state.coins += reward.coins;
+    this.state.gems += reward.gems;
+    this.state.hoverboards += reward.hoverboards;
+    this.state.dailyChest = { lastClaimDay: localDayStamp(now), streak: status.streak };
+    this.state.records.totalChests = (this.state.records.totalChests || 0) + 1;
+    this.save();
+    return { ok: true, reward, streak: status.streak };
   }
 
   resetRunMissions() {

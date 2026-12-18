@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dfwsubtemp-v16';
+const CACHE_NAME = 'dfwsubtemp-v19';
 const CORE_ASSETS = [
   './',
   './index.html',

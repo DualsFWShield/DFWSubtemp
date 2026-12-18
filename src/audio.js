@@ -286,6 +286,29 @@ export class AudioEngine {
     this._tone(520, 0.09, 'triangle', 0.07, 460);
   }
 
+  playRecordChase() {
+    // Short rising "record in sight" motif
+    this._tone(659.25, 0.1, 'triangle', 0.09, null, 0);
+    this._tone(783.99, 0.1, 'triangle', 0.1, null, 0.08);
+    this._tone(987.77, 0.16, 'triangle', 0.11, null, 0.16);
+  }
+
+  playRecordBeaten() {
+    // Bright fanfare when the live record is overtaken
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((n, i) => this._tone(n, i === 3 ? 0.36 : 0.12, 'triangle', 0.14, null, i * 0.08));
+    this._tone(261.63, 0.32, 'sine', 0.1, null, 0.24);
+    this._tone(392.0, 0.32, 'sine', 0.08, null, 0.24);
+    this._noise(0.26, 'highpass', 2400, 5200, 0.05, 0.24);
+  }
+
+  playChestOpen() {
+    this._noise(0.16, 'bandpass', 500, 1900, 0.06, 0);
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    notes.forEach((n, i) => this._tone(n, 0.18, 'triangle', 0.11, null, 0.06 + i * 0.065));
+    this._tone(261.63, 0.34, 'sine', 0.09, null, 0.3);
+  }
+
   updateAmbient(speedRatio, isJetpack, isBoard, isPlaying) {
     if (!this.ctx || !this.ambientGain || !this.ambientFilter || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;

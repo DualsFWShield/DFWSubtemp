@@ -62,6 +62,7 @@ export class GameUI {
     this.lastTapAt = 0;
     this.swipeState = null;
     this._hudCache = {};
+    this._coachOverride = null;
 
     this.el = {
       canvas: document.getElementById('game-canvas'),
@@ -81,6 +82,13 @@ export class GameUI {
       inrunLayer: document.getElementById('inrun-layer'),
       turnBanner: document.getElementById('turn-banner'),
       turnBannerText: document.getElementById('turn-banner-text'),
+      coachPill: document.getElementById('coach-pill'),
+      coachPillTag: document.getElementById('coach-pill-tag'),
+      coachPillText: document.getElementById('coach-pill-text'),
+      recordChase: document.getElementById('record-chase'),
+      recordChaseLabel: document.getElementById('record-chase-label'),
+      recordChasePct: document.getElementById('record-chase-pct'),
+      recordChaseFill: document.getElementById('record-chase-fill'),
       popupStack: document.getElementById('popup-stack'),
       btnHoverboard: document.getElementById('btn-hoverboard'),
       hoverboardStock: document.getElementById('hoverboard-stock'),
@@ -108,6 +116,15 @@ export class GameUI {
       menuGems: document.getElementById('menu-gems'),
       menuBoards: document.getElementById('menu-boards'),
       menuBest: document.getElementById('menu-best'),
+
+      btnOpenChest: document.getElementById('btn-open-chest'),
+      chestReadyDot: document.getElementById('chest-ready-dot'),
+      overlayChest: document.getElementById('overlay-chest'),
+      chestVisual: document.getElementById('chest-visual'),
+      chestStreakLabel: document.getElementById('chest-streak-label'),
+      chestRewards: document.getElementById('chest-rewards'),
+      chestDesc: document.getElementById('chest-desc'),
+      btnClaimChest: document.getElementById('btn-claim-chest'),
 
       overlayShop: document.getElementById('overlay-shop'),
       shopWallet: document.getElementById('shop-wallet'),
@@ -277,6 +294,33 @@ export class GameUI {
       this.haptics.trigger('ui');
       this._openSubOverlay('overlay-records');
       this.renderRecords();
+    });
+
+    this.el.btnOpenChest?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.playUiClick();
+      this.haptics.trigger('ui');
+      this._openSubOverlay('overlay-chest');
+      this.renderChest();
+    });
+
+    this.el.btnClaimChest?.addEventListener('click', () => {
+      this.audio.unlock();
+      const res = this.store.claimDailyChest();
+      if (!res.ok) {
+        this.dfws.toast(res.reason, 'warning');
+        this.renderChest();
+        return;
+      }
+      this.audio.playChestOpen();
+      this.haptics.trigger('mission');
+      this.renderChest(true);
+      this.syncMenuWallet();
+      this.dfws.toast(
+        `Coffre ouvert : +${res.reward.coins} pièces, +${res.reward.gems} gemme, +${res.reward.hoverboards} hoverboard !`,
+        'success',
+        3600
+      );
     });
 
     document.querySelectorAll('[data-close-overlay]').forEach((btn) => {
@@ -475,6 +519,7 @@ export class GameUI {
 
   _openSubOverlay(id) {
     this.el.overlayMenu.hidden = true;
+    this.el.overlayChest.hidden = id !== 'overlay-chest';
     this.el.overlayShop.hidden = id !== 'overlay-shop';
     this.el.overlayMissions.hidden = id !== 'overlay-missions';
     this.el.overlayRecords.hidden = id !== 'overlay-records';
@@ -483,6 +528,7 @@ export class GameUI {
 
   syncState(state) {
     this.el.overlayMenu.hidden = state !== 'menu';
+    this.el.overlayChest.hidden = true;
     this.el.overlayShop.hidden = true;
     this.el.overlayMissions.hidden = true;
     this.el.overlayRecords.hidden = true;
@@ -491,6 +537,9 @@ export class GameUI {
     this.el.overlayGameover.hidden = state !== 'gameover';
 
     const inRun = state === 'playing' || state === 'paused' || state === 'crashing' || state === 'revive';
+    document.body.classList.toggle('is-inrun', inRun);
+    document.body.classList.toggle('is-menu', state === 'menu');
+    document.body.classList.toggle('is-gameover', state === 'gameover');
     this.el.inrunLayer.hidden = !inRun;
     this.el.hudScoreCluster.hidden = !inRun;
     this.el.btnPause.hidden = state !== 'playing' && state !== 'paused';
@@ -541,6 +590,40 @@ export class GameUI {
     this.el.menuGems.textContent = String(s.gems);
     this.el.menuBoards.textContent = String(s.hoverboards);
     this.el.menuBest.textContent = s.records.bestScore.toLocaleString('fr-FR');
+    this._syncChestBadge();
+  }
+
+  _syncChestBadge() {
+    const ready = this.store.getDailyChestStatus().ready;
+    if (this.el.chestReadyDot) this.el.chestReadyDot.hidden = !ready;
+    if (this.el.btnOpenChest) this.el.btnOpenChest.classList.toggle('is-ready', ready);
+  }
+
+  renderChest(opened = false) {
+    const status = this.store.getDailyChestStatus();
+    const s = this.store.state;
+    const shownStreak = status.claimedToday ? Math.max(1, s.dailyChest?.streak || 1) : status.streak;
+    this.el.chestStreakLabel.textContent = `Série : ${shownStreak} jour${shownStreak > 1 ? 's' : ''}`;
+    this.el.chestRewards.innerHTML =
+      `<span class="chest-reward-chip"><strong class="hud-mono">+${status.coins}</strong><small>pièces</small></span>` +
+      `<span class="chest-reward-chip"><strong class="hud-mono">+${status.gems}</strong><small>gemme</small></span>` +
+      `<span class="chest-reward-chip"><strong class="hud-mono">+${status.hoverboards}</strong><small>hoverboard</small></span>`;
+    this.el.chestVisual.classList.toggle('is-open', opened);
+    const totalChests = s.records.totalChests || 0;
+    if (opened) {
+      this.el.chestDesc.textContent = `Coffre ouvert ! Vous totalisez ${totalChests} coffre${totalChests > 1 ? 's' : ''} ouvert${totalChests > 1 ? 's' : ''}. Revenez demain pour prolonger votre série.`;
+      this.el.btnClaimChest.disabled = true;
+      this.el.btnClaimChest.textContent = 'Coffre ouvert ✓';
+    } else if (status.ready) {
+      this.el.chestDesc.textContent = 'Ouvrez le coffre pour recevoir votre récompense du jour. Revenez chaque jour pour augmenter le bonus de pièces.';
+      this.el.btnClaimChest.disabled = false;
+      this.el.btnClaimChest.textContent = 'Ouvrir le coffre';
+    } else {
+      this.el.chestDesc.textContent = "Vous avez déjà ouvert le coffre aujourd'hui. Revenez demain pour un nouveau butin !";
+      this.el.btnClaimChest.disabled = true;
+      this.el.btnClaimChest.textContent = 'Revenez demain';
+    }
+    this._syncChestBadge();
   }
 
   _updatePowerupChip(key, chipEl, fillEl, timeEl, val, max) {
@@ -662,6 +745,50 @@ export class GameUI {
       this._updatePowerupChip('jet', this.el.puJetpack, this.el.puJetpackFill, this.el.puJetpackTime, snap.jetpackTimer, snap.jetpackMax || 12);
       this._updatePowerupChip('snk', this.el.puSneakers, this.el.puSneakersFill, this.el.puSneakersTime, snap.sneakersTimer, snap.sneakersMax || 15);
       this._updatePowerupChip('mul', this.el.puMultiplier, this.el.puMultiplierFill, this.el.puMultiplierTime, snap.multiplierTimer, snap.multiplierMax || 16);
+
+      // Contextual first-run coach pill
+      let coachText = snap.coach ? snap.coach.text : null;
+      let coachTag = snap.coach ? `Astuce ${snap.coach.step}/${snap.coach.total}` : '';
+      if (this._coachOverride && performance.now() < this._coachOverride.until) {
+        coachText = this._coachOverride.text;
+        coachTag = this._coachOverride.tag;
+      } else if (this._coachOverride) {
+        this._coachOverride = null;
+      }
+      const coachShow = Boolean(coachText) && snap.state === 'playing';
+      const coachKey = coachText ? `${coachTag}|${coachText}` : '';
+      if (c.coachShow !== coachShow) {
+        c.coachShow = coachShow;
+        this.el.coachPill.hidden = !coachShow;
+      }
+      if (coachShow && c.coachKey !== coachKey) {
+        c.coachKey = coachKey;
+        this.el.coachPillTag.textContent = coachTag;
+        this.el.coachPillText.textContent = coachText;
+        this.el.coachPill.classList.toggle('is-done', Boolean(this._coachOverride));
+      }
+
+      // Live record chase bar
+      const recShow = Boolean(snap.recordActive);
+      if (c.recShow !== recShow) {
+        c.recShow = recShow;
+        this.el.recordChase.hidden = !recShow;
+      }
+      if (recShow) {
+        const beaten = Boolean(snap.recordBeaten);
+        const pct = beaten ? 100 : Math.min(100, Math.round((snap.recordProgress || 0) * 100));
+        const recKey = `${beaten}|${pct}|${snap.recordTarget}`;
+        if (c.recKey !== recKey) {
+          c.recKey = recKey;
+          this.el.recordChase.classList.toggle('is-beaten', beaten);
+          this.el.recordChase.classList.toggle('is-hot', pct >= 70 && !beaten);
+          this.el.recordChaseFill.style.width = `${pct}%`;
+          this.el.recordChaseLabel.textContent = beaten
+            ? 'RECORD BATTU !'
+            : `RECORD ${snap.recordTarget.toLocaleString('fr-FR')}`;
+          this.el.recordChasePct.textContent = beaten ? '★' : `${pct}%`;
+        }
+      }
     }
 
     if (snap.state === 'revive') {
@@ -697,6 +824,26 @@ export class GameUI {
       setTimeout(() => node.remove(), 1250);
     } else if (ev.type === 'mission') {
       this.dfws.toast(ev.text, 'success', 3000);
+    } else if (ev.type === 'coach-done') {
+      this._coachOverride = {
+        text: ev.finished ? 'Tutoriel terminé — bonne course !' : `✓ ${ev.text}`,
+        tag: ev.finished ? 'Prêt !' : 'Réussi',
+        until: performance.now() + (ev.finished ? 2600 : 1500)
+      };
+      const c = this._hudCache;
+      c.coachShow = true;
+      c.coachKey = '';
+      this.el.coachPill.hidden = this.engine.state !== 'playing';
+      this.el.coachPill.classList.add('is-done');
+      this.el.coachPillTag.textContent = this._coachOverride.tag;
+      this.el.coachPillText.textContent = this._coachOverride.text;
+    } else if (ev.type === 'record') {
+      if (ev.beaten) {
+        this.el.recordChase.classList.add('is-beaten');
+        this.el.recordChase.classList.remove('is-hot');
+      } else {
+        this.el.recordChase.classList.add('is-hot');
+      }
     }
   }
 

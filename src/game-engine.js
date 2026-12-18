@@ -13,6 +13,17 @@ const MAX_PLAYER_Y_OPEN = 8.2;
 const BASE_SPEED = 16.5;
 const MAX_SPEED = 46.0;
 const SPEED_RAMP_DIST = 1800;
+const RECORD_CHASE_MIN_TARGET = 200;
+
+const COACH_STEPS = [
+  { id: 'lane', text: 'Glisse \u2190 / \u2192 (ou fl\u00e8ches) pour changer de voie', done: 'Changement de voie r\u00e9ussi !' },
+  { id: 'coin', text: 'Attrape les pi\u00e8ces pour remplir ta Relique', done: 'Pi\u00e8ces attrap\u00e9es !' },
+  { id: 'jump', text: 'Glisse \u2191 (ou fl\u00e8che haut) pour sauter les barri\u00e8res basses', done: 'Saut r\u00e9ussi !' },
+  { id: 'roll', text: 'Glisse \u2193 (ou fl\u00e8che bas) pour glisser sous les barri\u00e8res hautes', done: 'Roulade r\u00e9ussie !' },
+  { id: 'turn', text: 'Aux carrefours, glisse \u00e0 gauche ou \u00e0 droite pour tourner', done: 'Virage r\u00e9ussi !' },
+  { id: 'board', text: 'Double-tap (ou Espace) pour d\u00e9ployer un Hoverboard', done: 'Hoverboard d\u00e9ploy\u00e9 !' },
+  { id: 'fever', text: 'Relique \u00e0 100 % : d\u00e9clenche un Fi\u00e8vre et gagne un Hoverboard', done: 'Fi\u00e8vre Relique d\u00e9clench\u00e9e !' }
+];
 
 export class GameEngine {
   constructor({ gameData, store, audio, haptics, renderer, onStateChange, onEvent }) {
@@ -105,6 +116,10 @@ export class GameEngine {
     this.lastDeathReason = '';
     this.isNewRecord = false;
     this.previousBestScore = store.state.records.bestScore || 0;
+    this.recordTarget = 0;
+    this.recordTeased = false;
+    this.recordBeaten = false;
+    this._coachHint = null;
 
     this.runStats = this._emptyRunStats();
     this.totalDeltas = this._emptyTotalDeltas();
@@ -180,6 +195,12 @@ export class GameEngine {
     this.reviveCount = 0;
     this.isNewRecord = false;
     this.previousBestScore = this.store.state.records.bestScore || 0;
+    this.recordTarget = this.previousBestScore;
+    this.recordTeased = false;
+    this.recordBeaten = false;
+    this._coachHint = null;
+    this.store.beginTutorialRun();
+    this._syncCoachHint(true);
     this.biomeIndex = 0;
     this.visitedBiomes = new Set([this.biomes[0].id]);
     this.worldHeading = 0;
@@ -342,6 +363,7 @@ export class GameEngine {
     if (this.player.lane > -1) {
       this.player.prevLane = this.player.lane;
       this.player.lane -= 1;
+      this._markCoachAction('lane');
       this.audio.playLaneSwitch();
       this.haptics.trigger('lane');
       if (this.hoverboardTimer > 0) {
@@ -368,6 +390,7 @@ export class GameEngine {
     if (this.player.lane < 1) {
       this.player.prevLane = this.player.lane;
       this.player.lane += 1;
+      this._markCoachAction('lane');
       this.audio.playLaneSwitch();
       this.haptics.trigger('lane');
       if (this.hoverboardTimer > 0) {
@@ -387,6 +410,7 @@ export class GameEngine {
     if (this.state !== 'playing') return;
     this.audio.unlock();
     if (this.jetpackTimer > 0) return;
+    this._markCoachAction('roll');
     if (!this.player.grounded && this.player.y > this.player.groundY + 0.35) {
       this.player.vy = FAST_DROP_VEL;
       this.player.rollTimer = 0.68;
@@ -418,11 +442,62 @@ export class GameEngine {
     this._spawnShockwave(this.player.x, this.player.y + 0.3, 0);
     this.renderer.spawnParticles(this.player.x, this.player.y + 0.3, 0, [0.98, 0.72, 0.16], 18, 3.4, 0.5, 16);
     this.emitPopup('HOVERBOARD ACTIF !', 'accent');
+    this._markCoachAction('board');
     return true;
   }
 
   emitPopup(text, tone = 'default') {
     this.onEvent?.({ type: 'popup', text, tone });
+  }
+
+  _syncCoachHint(force = false) {
+    if (!this.store.tutorialActive) {
+      this._coachHint = null;
+      return;
+    }
+    const actions = this.store.state.tutorial.actions;
+    const idx = COACH_STEPS.findIndex((s) => !actions[s.id]);
+    const next =
+      idx === -1 ? null : { id: COACH_STEPS[idx].id, text: COACH_STEPS[idx].text, step: idx + 1, total: COACH_STEPS.length };
+    if (force || !this._coachHint || !next || this._coachHint.id !== next.id) {
+      this._coachHint = next;
+    }
+  }
+
+  _markCoachAction(id) {
+    if (this.state !== 'playing') return;
+    if (!this.store.tutorialActive) return;
+    const tut = this.store.state.tutorial;
+    if (tut.actions[id]) return;
+    if (!this.store.markTutorialAction(id)) return;
+    const finished = Boolean(this.store.state.tutorial.done);
+    this._syncCoachHint(true);
+    const step = COACH_STEPS.find((s) => s.id === id);
+    if (step) {
+      this.onEvent?.({ type: 'coach-done', text: step.done, finished });
+    }
+  }
+
+  _checkRecordChase() {
+    const target = this.recordTarget || 0;
+    if (target < RECORD_CHASE_MIN_TARGET || this.recordBeaten) return;
+    const score = Math.floor(this.score);
+    if (!this.recordTeased && score >= target * 0.7) {
+      this.recordTeased = true;
+      this.audio.playRecordChase();
+      this.onEvent?.({ type: 'record', beaten: false });
+      this.emitPopup('RECORD EN VUE !', 'accent');
+    }
+    if (score > target) {
+      this.recordBeaten = true;
+      this.audio.playRecordBeaten();
+      this.haptics.trigger('mission');
+      this.fovKick = Math.max(this.fovKick, 4.0);
+      this.cameraShake = Math.max(this.cameraShake, 0.22);
+      this.onEvent?.({ type: 'record', beaten: true });
+      this.emitPopup('NOUVEAU RECORD EN DIRECT !', 'accent');
+      this.renderer.spawnParticles?.(this.player.x, this.player.y + 1.1, 0, [1.0, 0.82, 0.25], 24, 4.6, 0.6, 16);
+    }
   }
 
   update(rawDt) {
@@ -526,6 +601,7 @@ export class GameEngine {
     this.lastDz = dz;
     this.distance += dz;
     this.score += dz * 1.4 * this.effectiveMultiplier;
+    this._checkRecordChase();
     this.runAnim += dt * (this.speed * 0.54);
 
     this.audio.updateMusic(dt, this.speedRatio, true, this.relicGauge > 75, this.currentBiome.id);
@@ -680,6 +756,7 @@ export class GameEngine {
           this.player.rollTimer = 0;
           this.audio.playJump(superJump);
           this.haptics.trigger('jump');
+          this._markCoachAction('jump');
         }
       }
 
@@ -888,6 +965,7 @@ export class GameEngine {
 
     const isPerfect = !auto && Math.abs(plaza.zCenter) <= 3.1;
     this.totalDeltas.turnsTaken += 1;
+    if (!auto) this._markCoachAction('turn');
     if (isPerfect) {
       this.perfectTurns += 1;
       this.totalDeltas.perfectTurns += 1;
@@ -959,6 +1037,7 @@ export class GameEngine {
         item.collected = true;
         if (item.kind === 'coin') {
           this.coins += 1;
+          this._markCoachAction('coin');
           this.totalDeltas.totalCoinsCollected += 1;
           this.score += 10 * this.effectiveMultiplier;
           this.coinStreak += 1;
@@ -971,6 +1050,7 @@ export class GameEngine {
           if (this.relicGauge >= 100) {
             this.relicGauge = 0;
             this.totalDeltas.feversTriggered += 1;
+            this._markCoachAction('fever');
             this.player.invulnTimer = Math.max(this.player.invulnTimer, 3.0);
             this.magnetTimer = Math.max(this.magnetTimer, 4.0);
             this.store.state.hoverboards += 1;
@@ -1145,6 +1225,8 @@ export class GameEngine {
     this.state = 'gameover';
     const finalScore = Math.floor(this.score);
     this.isNewRecord = finalScore > this.previousBestScore && finalScore > 0;
+    this.store.finishTutorialRun();
+    this._coachHint = null;
     this.store.recordRunEnd({
       score: finalScore,
       distance: this.distance,
@@ -1223,10 +1305,18 @@ export class GameEngine {
             urgent: plaza.zCenter > -12
           }
         : null;
+    const recordTarget = this.recordTarget || 0;
+    const recordActive = recordTarget >= RECORD_CHASE_MIN_TARGET;
+    const recordProgress = recordActive ? clamp(Math.floor(this.score) / recordTarget, 0, 1) : 0;
 
     return {
       state: this.state,
       score: Math.floor(this.score),
+      recordTarget,
+      recordActive,
+      recordProgress,
+      recordBeaten: recordActive && this.recordBeaten,
+      coach: this.store.tutorialActive ? this._coachHint : null,
       distance: Math.floor(this.distance),
       coins: this.coins,
       gems: this.gems,

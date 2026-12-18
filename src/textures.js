@@ -18,6 +18,21 @@ function bleedTransparentGreen(ctx, size = 512) {
   ctx.putImageData(img, 0, 0);
 }
 
+const anisoExtCache = new WeakMap();
+
+function getAnisoExt(gl) {
+  if (anisoExtCache.has(gl)) return anisoExtCache.get(gl);
+  const ext =
+    gl.getExtension('EXT_texture_filter_anisotropic') ||
+    gl.getExtension('MOZ_EXT_texture_filter_anisotropic') ||
+    gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic') ||
+    null;
+  const max = ext ? Math.min(8, gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 4) : 1;
+  const entry = ext ? { ext, max } : null;
+  anisoExtCache.set(gl, entry);
+  return entry;
+}
+
 function uploadTexture(gl, source, clamp = false, targetTex = null, mipmap = true) {
   const tex = targetTex || gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -29,6 +44,10 @@ function uploadTexture(gl, source, clamp = false, targetTex = null, mipmap = tru
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   if (mipmap) {
     gl.generateMipmap(gl.TEXTURE_2D);
+    const aniso = getAnisoExt(gl);
+    if (aniso) {
+      gl.texParameterf(gl.TEXTURE_2D, aniso.ext.TEXTURE_MAX_ANISOTROPY_EXT, aniso.max);
+    }
   }
   return tex;
 }
@@ -108,13 +127,31 @@ function createTrainSideTexture(gl, bodyHex, stripeHex, graffitiHex) {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 512);
 
-  ctx.fillStyle = 'rgba(255,255,255,0.2)';
+  ctx.fillStyle = 'rgba(255,255,255,0.28)';
   ctx.fillRect(0, 0, 512, 16);
+  ctx.fillStyle = 'rgba(0,0,0,0.18)';
+  ctx.fillRect(0, 16, 512, 7);
+
+  // Subtle horizontal brushed-metal rib seams & panel rivets
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  ctx.fillRect(0, 268, 512, 4);
+  ctx.fillStyle = 'rgba(0,0,0,0.16)';
+  ctx.fillRect(0, 272, 512, 4);
 
   ctx.fillStyle = stripeHex;
   ctx.fillRect(0, 294, 512, 42);
-  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.fillStyle = 'rgba(255,255,255,0.24)';
+  ctx.fillRect(0, 294, 512, 5);
+  ctx.fillStyle = 'rgba(0,0,0,0.26)';
   ctx.fillRect(0, 336, 512, 10);
+
+  // Metallic lower skirt rivets
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.22)';
+  for (let rx = 24; rx < 512; rx += 48) {
+    ctx.beginPath();
+    ctx.arc(rx, 412, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   ctx.fillStyle = graffitiHex;
   ctx.globalAlpha = 0.28;
@@ -826,10 +863,11 @@ export function createProceduralTextures(gl) {
   {
     const [c, ctx] = makeCanvas(128);
     ctx.clearRect(0, 0, 128, 128);
-    const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
-    g.addColorStop(0, 'rgba(255, 220, 130, 0.85)');
-    g.addColorStop(0.45, 'rgba(245, 158, 11, 0.36)');
-    g.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+    g.addColorStop(0, 'rgba(255, 248, 210, 0.96)');
+    g.addColorStop(0.24, 'rgba(255, 206, 105, 0.72)');
+    g.addColorStop(0.55, 'rgba(245, 140, 18, 0.30)');
+    g.addColorStop(1, 'rgba(245, 140, 18, 0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 128, 128);
     textures.torchGlow = uploadTexture(gl, c, true);
@@ -919,8 +957,28 @@ export function createProceduralTextures(gl) {
   // 17. Cyber Grid
   {
     const [c, ctx] = makeCanvas(512);
-    ctx.fillStyle = '#111622';
+    const bg = ctx.createLinearGradient(0, 0, 512, 512);
+    bg.addColorStop(0, '#0d1320');
+    bg.addColorStop(0.5, '#131c2e');
+    bg.addColorStop(1, '#0b101b');
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, 512, 512);
+
+    // Subtle secondary micro-grid
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i <= 512; i += 32) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i, 512);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, i);
+      ctx.lineTo(512, i);
+      ctx.stroke();
+    }
+
+    // Primary basalt panel seams
     ctx.strokeStyle = '#334155';
     ctx.lineWidth = 4;
     for (let i = 0; i <= 512; i += 64) {
@@ -933,9 +991,20 @@ export function createProceduralTextures(gl) {
       ctx.lineTo(512, i);
       ctx.stroke();
     }
-    ctx.fillStyle = '#64748b';
-    ctx.fillRect(104, 0, 24, 512);
-    ctx.fillRect(384, 0, 24, 512);
+
+    // Luminous circuit nodes & guide rails
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.42)';
+    for (let y = 64; y < 512; y += 128) {
+      for (let x = 64; x < 512; x += 128) {
+        ctx.fillRect(x - 4, y - 4, 8, 8);
+      }
+    }
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(102, 0, 28, 512);
+    ctx.fillRect(382, 0, 28, 512);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.48)';
+    ctx.fillRect(113, 0, 6, 512);
+    ctx.fillRect(393, 0, 6, 512);
     textures.cyberGrid = uploadTexture(gl, c);
   }
 

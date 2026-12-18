@@ -406,6 +406,7 @@ if (fs.existsSync(MANIFEST_PATH)) {
       'be.dualsfwshield.dfwchess',
       'be.dualsfwshield.dfwbureacracy',
       'be.dualsfwshield.dfwdev',
+      'be.dualsfwshield.dfwtower',
       'be.dualsfwshield.dfwsubtemp',
       'be.dualsfwshield.dfwspotify',
       'be.dualsfwshield.dfwprofiler',

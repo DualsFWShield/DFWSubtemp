@@ -90,56 +90,88 @@ uniform float uTime;
 
 void main() {
   float h = clamp(vUv.y, 0.0, 1.0);
-  vec3 col = mix(uHorizon, uZenith, smoothstep(0.14, 0.88, h));
-  float horizonGlow = exp(-abs(h - 0.24) * 7.5) * 0.35;
-  col += uSunColor * horizonGlow * 0.45;
-  if (h < 0.28) {
-    col = mix(uFogColor, col, smoothstep(0.0, 0.28, h));
+  vec3 midSky = mix(uHorizon, uZenith, 0.42);
+  vec3 col = mix(uHorizon, midSky, smoothstep(0.16, 0.54, h));
+  col = mix(col, uZenith, smoothstep(0.46, 0.94, h));
+
+  // Warm atmospheric horizon band
+  float horizonGlow = exp(-abs(h - 0.27) * 6.8) * 0.42;
+  col += uSunColor * horizonGlow * 0.52;
+  if (h < 0.30) {
+    col = mix(uFogColor, col, smoothstep(0.0, 0.30, h));
   }
 
-  // Subtle starfield in dark zenith skies (Cyber Sanctum / Sky Viaduct)
+  // Subtle starfield in dark zenith skies (Cyber Sanctum / Sky Viaduct / Catacombs)
   float zenithLum = dot(uZenith, vec3(0.3, 0.6, 0.1));
-  if (zenithLum < 0.16 && h > 0.48) {
-    vec2 starGrid = floor(vec2(vUv.x * 160.0 + uYawRad * 18.0, vUv.y * 95.0));
+  if (zenithLum < 0.18 && h > 0.44) {
+    vec2 starCoord = vec2(vUv.x * 110.0 * uAspect + uYawRad * 18.0, vUv.y * 110.0);
+    vec2 starGrid = floor(starCoord);
+    vec2 starFrac = fract(starCoord) - vec2(0.5);
     float starHash = fract(sin(dot(starGrid, vec2(127.1, 311.7))) * 43758.5453);
-    if (starHash > 0.985) {
-      float twinkle = 0.55 + 0.45 * sin(uTime * 2.5 + starHash * 40.0);
-      col += vec3(0.85, 0.92, 1.0) * twinkle * smoothstep(0.48, 0.82, h) * (1.0 - zenithLum * 5.0);
+    if (starHash > 0.976) {
+      vec2 starOff = vec2(fract(starHash * 31.7) - 0.5, fract(starHash * 73.3) - 0.5) * 0.45;
+      float starDist = length(starFrac - starOff);
+      float starDot = smoothstep(0.24, 0.03, starDist);
+      float twinkle = 0.52 + 0.48 * sin(uTime * 2.6 + starHash * 42.0);
+      vec3 starCol = mix(vec3(0.84, 0.92, 1.0), uSunColor, 0.25);
+      col += starCol * starDot * twinkle * smoothstep(0.44, 0.80, h) * (1.0 - zenithLum * 4.5);
     }
   }
 
-  // Soft radiant sun & warm atmospheric corona
+  // Soft radiant sun, warm atmospheric corona & subtle crepuscular light shafts
   float sunX = fract(0.58 - uYawRad * 0.14);
   vec2 dSun = vec2((vUv.x - sunX) * uAspect, vUv.y - 0.72);
   float distSun = length(dSun);
-  float sunDisc = 1.0 - smoothstep(0.022, 0.036, distSun);
-  float sunCorona = exp(-distSun * 6.0) * 0.65 + exp(-distSun * 2.2) * 0.22;
-  vec3 warmCore = mix(uSunColor, vec3(1.0, 0.97, 0.86), 0.62);
-  col += warmCore * (sunDisc * 0.95) + uSunColor * sunCorona;
+  float sunDisc = 1.0 - smoothstep(0.020, 0.036, distSun);
+  float sunCorona = exp(-distSun * 5.6) * 0.72 + exp(-distSun * 2.0) * 0.26;
+  float sunAngle = atan(dSun.y, dSun.x);
+  float shafts = pow(0.5 + 0.5 * sin(sunAngle * 7.0 + uTime * 0.18), 3.0) * 0.6
+               + pow(0.5 + 0.5 * cos(sunAngle * 11.0 - uTime * 0.12), 4.0) * 0.4;
+  float shaftMask = exp(-distSun * 2.8) * smoothstep(0.03, 0.14, distSun) * smoothstep(0.24, 0.52, h);
+  vec3 warmCore = mix(uSunColor, vec3(1.0, 0.98, 0.88), 0.68);
+  col += warmCore * (sunDisc * 1.05) + uSunColor * (sunCorona + shafts * shaftMask * 0.24);
 
-  // Soft sunlit layered clouds
-  float cloudU = vUv.x * 2.8 + uYawRad * 0.32 + uTime * 0.006;
-  float cWave1 = sin(cloudU * 2.9) * 0.45 + cos(cloudU * 6.1) * 0.25;
-  float cWave2 = cos(cloudU * 4.7 + 1.4) * 0.35 + sin(cloudU * 8.3) * 0.18;
-  float cloudBand = smoothstep(0.56, 0.74, vUv.y + cWave1 * 0.045) * (1.0 - smoothstep(0.80, 0.93, vUv.y));
-  float cloudWisps = smoothstep(0.42, 0.60, vUv.y + cWave2 * 0.032) * (1.0 - smoothstep(0.64, 0.78, vUv.y));
-  vec3 cloudCol = mix(mix(uZenith, uHorizon, 0.52), vec3(1.0, 0.96, 0.90), smoothstep(0.62, 0.86, vUv.y));
-  col = mix(col, cloudCol, cloudBand * 0.48 + cloudWisps * 0.26);
+  // Soft sunlit layered clouds with warm sun-facing rim highlights
+  float cloudU = vUv.x * 2.7 + uYawRad * 0.30 + uTime * 0.0055;
+  float cWave1 = sin(cloudU * 2.8) * 0.44 + cos(cloudU * 6.3) * 0.24 + sin(cloudU * 11.2) * 0.09;
+  float cWave2 = cos(cloudU * 4.5 + 1.4) * 0.34 + sin(cloudU * 8.7) * 0.18;
+  float cloudTop1 = smoothstep(0.54, 0.72, vUv.y + cWave1 * 0.048);
+  float cloudBand = cloudTop1 * (1.0 - smoothstep(0.78, 0.93, vUv.y));
+  float cloudWisps = smoothstep(0.40, 0.58, vUv.y + cWave2 * 0.034) * (1.0 - smoothstep(0.62, 0.78, vUv.y));
+  float sunAlign = exp(-distSun * 2.4);
+  vec3 cloudShadow = mix(uZenith * 0.85, uHorizon, 0.46);
+  vec3 cloudLit = mix(vec3(1.0, 0.97, 0.92), uSunColor, 0.32 + sunAlign * 0.38);
+  vec3 cloudCol = mix(cloudShadow, cloudLit, smoothstep(0.56, 0.82, vUv.y) * 0.82 + sunAlign * 0.25);
+  col = mix(col, cloudCol, clamp(cloudBand * 0.50 + cloudWisps * 0.26, 0.0, 0.72));
 
-  // Far atmospheric mountain & temple silhouette ridges deeply faded into fog
-  float sxFar = (vUv.x + uYawRad * 0.16) * 5.2;
-  float ridgeFar = 0.51 + sin(sxFar * 1.35) * 0.055 + cos(sxFar * 2.8 + 1.1) * 0.032;
+  // Far atmospheric mountain silhouette ridge
+  float sxFar = (vUv.x + uYawRad * 0.14) * 5.0;
+  float ridgeFar = 0.53 + sin(sxFar * 1.32) * 0.058 + cos(sxFar * 2.75 + 1.1) * 0.034;
   if (vUv.y < ridgeFar && vUv.y > 0.20) {
-    vec3 mtnBase = mix(uFogColor, uZenith * 0.55 + vec3(0.08, 0.11, 0.18), 0.45);
-    float rim = smoothstep(ridgeFar - 0.015, ridgeFar, vUv.y);
-    mtnBase += uSunColor * rim * 0.18;
-    float mist = smoothstep(0.22, ridgeFar, vUv.y);
-    col = mix(col, mix(uFogColor, mtnBase, mist * 0.65), 0.72);
+    vec3 mtnFar = mix(uFogColor, uZenith * 0.50 + vec3(0.08, 0.10, 0.18), 0.42);
+    float rimFar = smoothstep(ridgeFar - 0.016, ridgeFar, vUv.y);
+    mtnFar += uSunColor * rimFar * (0.20 + sunAlign * 0.18);
+    float mistFar = smoothstep(0.22, ridgeFar, vUv.y);
+    col = mix(col, mix(uFogColor, mtnFar, mistFar * 0.62), 0.70);
   }
 
-  // Soft ACES Filmic tonemap
+  // Mid-distance stepped temple & cliff silhouette layer for depth parallax
+  float sxMid = (vUv.x + uYawRad * 0.22) * 7.6;
+  float mesaStep = floor(sin(sxMid * 0.95 + 0.6) * 3.0) * 0.016;
+  float ridgeMid = 0.42 + sin(sxMid * 1.7 + 2.1) * 0.032 + mesaStep;
+  if (vUv.y < ridgeMid && vUv.y > 0.18) {
+    vec3 mtnMid = mix(uFogColor, uZenith * 0.36 + uHorizon * 0.22, 0.55);
+    float rimMid = smoothstep(ridgeMid - 0.012, ridgeMid, vUv.y);
+    mtnMid += uSunColor * rimMid * 0.16;
+    float mistMid = smoothstep(0.19, ridgeMid, vUv.y);
+    col = mix(col, mix(uFogColor, mtnMid, mistMid * 0.55), 0.62);
+  }
+
+  // Soft ACES Filmic tonemap + gentle vibrance lift
   col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
   col = clamp(col, 0.0, 1.0);
+  float luma = dot(col, vec3(0.299, 0.587, 0.114));
+  col = clamp(mix(vec3(luma), col, 1.12), 0.0, 1.0);
   gl_FragColor = vec4(col, 1.0);
 }
 `;
@@ -263,42 +295,54 @@ ${perturbApply}
   vec3 linEmissive = pow(max(uEmissive, vec3(0.0001)), vec3(2.2));
 
   float diff = max(dot(n, lightDir), 0.0);
-  vec3 sunTint = mix(vec3(1.0), linSun, 0.42);
-  vec3 skyFill = linZenith * 0.55 + vec3(0.18, 0.21, 0.26);
-  vec3 groundBounce = linFog * 0.32 + vec3(0.12, 0.10, 0.08);
+  float wrapDiff = max((dot(n, lightDir) + 0.25) / 1.25, 0.0);
+  vec3 sunTint = mix(vec3(1.0), linSun, 0.48);
+  vec3 skyFill = linZenith * 0.62 + vec3(0.14, 0.18, 0.25);
+  vec3 groundBounce = linFog * 0.36 + vec3(0.13, 0.10, 0.07);
   vec3 hemiLight = mix(groundBounce, skyFill, n.y * 0.5 + 0.5);
 
-  // Subtle wall-base & ground contact AO for grounded depth
-  float groundAo = mix(0.74, 1.0, smoothstep(-0.08, 0.85, vWorldPos.y));
-  float wallProximity = smoothstep(3.5, 4.4, abs(vWorldPos.x)) * (1.0 - smoothstep(0.0, 1.1, vWorldPos.y));
-  float ao = groundAo * (1.0 - wallProximity * 0.22);
+  // Crisp wall-base & ground contact AO for grounded 3D depth
+  float groundAo = mix(0.68, 1.0, smoothstep(-0.08, 0.92, vWorldPos.y));
+  float wallProximity = smoothstep(3.4, 4.45, abs(vWorldPos.x)) * (1.0 - smoothstep(0.0, 1.25, vWorldPos.y));
+  float ao = groundAo * (1.0 - wallProximity * 0.26);
 
   // Periodic warm wall torch bounce along the corridor
   float zMod = abs(mod(vWorldPos.z + 6.0, 12.0) - 6.0);
-  float torchProx = exp(-zMod * 0.28) * smoothstep(1.2, 4.2, abs(vWorldPos.x));
-  vec3 torchLight = vec3(1.0, 0.52, 0.18) * (torchProx * uTorchIntensity);
+  float torchProx = exp(-zMod * 0.26) * smoothstep(1.1, 4.2, abs(vWorldPos.x));
+  vec3 torchLight = vec3(1.0, 0.54, 0.18) * (torchProx * uTorchIntensity);
 
+  // Specular highlight + Fresnel sky/horizon reflection on glossy materials
   vec3 halfDir = normalize(lightDir + viewDir);
-  float spec = pow(max(dot(n, halfDir), 0.0), uSpecPower) * uSpecStrength;
-  float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0) * uRimStrength;
+  float ndv = max(dot(n, viewDir), 0.0);
+  float spec = pow(max(dot(n, halfDir), 0.0), uSpecPower) * uSpecStrength * 1.15;
+  float fresnel = pow(1.0 - ndv, 3.6);
+  float rim = pow(1.0 - ndv, 2.8) * uRimStrength;
+  vec3 reflDir = reflect(-viewDir, n);
+  vec3 envRefl = mix(linFog * 0.85, linZenith * 1.15 + linSun * 0.28, smoothstep(-0.15, 0.78, reflDir.y));
+  vec3 sheen = envRefl * (uSpecStrength * (0.06 + 0.30 * fresnel));
 
   vec3 dynLight = calcPointLight(uPointPos0, uPointCol0, vWorldPos, n)
                 + calcPointLight(uPointPos1, uPointCol1, vWorldPos, n)
                 + torchLight;
 
-  vec3 lit = linBase * ((hemiLight * 0.65 + sunTint * diff * 1.12) * ao + dynLight)
+  vec3 lit = linBase * ((hemiLight * 0.60 + sunTint * (diff * 1.16 + wrapDiff * 0.10)) * ao + dynLight)
            + sunTint * spec
-           + linSun * rim * 0.7
+           + sheen
+           + linSun * rim * 0.78
            + linEmissive;
 
+  // Height-aware atmospheric fog with subtle warm horizon scatter
   float fogT = clamp((vViewDist - uFogNear) / (uFogFar - uFogNear), 0.0, 1.0);
-  float fog = 1.0 - exp(-fogT * fogT * 2.4);
-  vec3 fogCol = mix(linFog, linFog + linSun * 0.08, smoothstep(0.2, 0.9, fogT));
+  float heightMist = mix(1.08, 0.82, smoothstep(0.0, 9.5, vWorldPos.y));
+  float fog = 1.0 - exp(-fogT * fogT * 2.45 * heightMist);
+  vec3 fogCol = mix(linFog, linFog + linSun * 0.12, smoothstep(0.18, 0.92, fogT));
   vec3 combined = mix(lit, fogCol, fog);
 
-  // ACES Filmic tone mapping + gamma encode
+  // ACES Filmic tone mapping + gamma encode + gentle vibrance lift
   vec3 mapped = (combined * (2.51 * combined + 0.03)) / (combined * (2.43 * combined + 0.59) + 0.14);
   vec3 gammaCol = pow(clamp(mapped, 0.0001, 1.0), vec3(0.4545));
+  float luma = dot(gammaCol, vec3(0.299, 0.587, 0.114));
+  gammaCol = clamp(mix(vec3(luma), gammaCol, 1.12), 0.0, 1.0);
   gl_FragColor = vec4(gammaCol, alpha);
 }
 `;
@@ -341,8 +385,59 @@ void main() {
   vec2 d = gl_PointCoord - vec2(0.5);
   float r = dot(d, d);
   if (r > 0.25) discard;
-  float soft = pow(1.0 - r * 4.0, 1.4);
-  gl_FragColor = vec4(vColor, vAlpha * soft * 0.65);
+  float soft = pow(1.0 - r * 4.0, 1.5);
+  float core = smoothstep(0.11, 0.0, r);
+  vec3 col = mix(vColor, vec3(1.0, 0.98, 0.92), core * 0.55);
+  gl_FragColor = vec4(col, vAlpha * soft * 0.78);
+}
+`;
+
+const BLOOM_EXTRACT_FS = `
+precision mediump float;
+varying vec2 vUv;
+uniform sampler2D uTex;
+
+void main() {
+  vec3 c = texture2D(uTex, vUv).rgb;
+  float peak = max(c.r, max(c.g, c.b));
+  float luma = dot(c, vec3(0.299, 0.587, 0.114));
+  float contrib = smoothstep(0.66, 0.96, max(peak * 0.92, luma));
+  gl_FragColor = vec4(c * contrib, 1.0);
+}
+`;
+
+const BLOOM_BLUR_FS = `
+precision mediump float;
+varying vec2 vUv;
+uniform sampler2D uTex;
+uniform vec2 uStep;
+
+void main() {
+  vec3 sum = texture2D(uTex, vUv).rgb * 0.227027;
+  sum += texture2D(uTex, vUv + uStep * 1.384615).rgb * 0.316216;
+  sum += texture2D(uTex, vUv - uStep * 1.384615).rgb * 0.316216;
+  sum += texture2D(uTex, vUv + uStep * 3.230769).rgb * 0.070270;
+  sum += texture2D(uTex, vUv - uStep * 3.230769).rgb * 0.070270;
+  gl_FragColor = vec4(sum, 1.0);
+}
+`;
+
+const POST_COMPOSITE_FS = `
+precision mediump float;
+varying vec2 vUv;
+uniform sampler2D uScene;
+uniform sampler2D uBloom;
+uniform float uBloomStrength;
+
+void main() {
+  vec3 scene = texture2D(uScene, vUv).rgb;
+  vec3 bloom = texture2D(uBloom, vUv).rgb;
+  // Screen-like soft bloom blend so bright skies never blow out to harsh white
+  vec3 col = scene + bloom * uBloomStrength * (vec3(1.0) - scene * 0.48);
+  // Subtle filmic S-curve contrast polish
+  col = clamp(col, 0.0, 1.0);
+  col = mix(col, col * col * (3.0 - 2.0 * col), 0.12);
+  gl_FragColor = vec4(col, 1.0);
 }
 `;
 
@@ -403,6 +498,12 @@ export class Renderer3D {
     this.skyProg = createProgram(gl, SKY_VS, SKY_FS);
     this.worldProg = createProgram(gl, WORLD_VS, createWorldFragmentShader(this.hasDerivatives));
     this.particleProg = createProgram(gl, PARTICLE_VS, PARTICLE_FS);
+    this.bloomExtractProg = createProgram(gl, SKY_VS, BLOOM_EXTRACT_FS);
+    this.bloomBlurProg = createProgram(gl, SKY_VS, BLOOM_BLUR_FS);
+    this.postCompositeProg = createProgram(gl, SKY_VS, POST_COMPOSITE_FS);
+    this.postReady = false;
+    this.postFboW = 0;
+    this.postFboH = 0;
 
     this.skyQuadBuf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.skyQuadBuf);
@@ -496,6 +597,22 @@ export class Renderer3D {
       uDpr: gl.getUniformLocation(this.particleProg, 'uDpr')
     };
 
+    this.bloomExtractLoc = {
+      aPos: gl.getAttribLocation(this.bloomExtractProg, 'aPos'),
+      uTex: gl.getUniformLocation(this.bloomExtractProg, 'uTex')
+    };
+    this.bloomBlurLoc = {
+      aPos: gl.getAttribLocation(this.bloomBlurProg, 'aPos'),
+      uTex: gl.getUniformLocation(this.bloomBlurProg, 'uTex'),
+      uStep: gl.getUniformLocation(this.bloomBlurProg, 'uStep')
+    };
+    this.postCompositeLoc = {
+      aPos: gl.getAttribLocation(this.postCompositeProg, 'aPos'),
+      uScene: gl.getUniformLocation(this.postCompositeProg, 'uScene'),
+      uBloom: gl.getUniformLocation(this.postCompositeProg, 'uBloom'),
+      uBloomStrength: gl.getUniformLocation(this.postCompositeProg, 'uBloomStrength')
+    };
+
     gl.bindBuffer(gl.ARRAY_BUFFER, this.particlePosBuf);
     gl.bufferData(gl.ARRAY_BUFFER, this.particlePosData.byteLength, gl.DYNAMIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.particleColBuf);
@@ -522,16 +639,7 @@ export class Renderer3D {
     const specs = [
       ['coinGold', './assets/models/coin-gold.glb', { normalizeMode: 'centerUniform' }],
       ['jewel', './assets/models/jewel.glb', { normalizeMode: 'centerUniform' }],
-      ['skateboard', './assets/models/skateboard.glb', { normalizeMode: 'groundStretch' }],
       ['cyberPillar', './assets/models/wall-pillar.glb', { normalizeMode: 'groundStretch' }]
-    ];
-
-    const charSpecs = [
-      ['kael', './assets/models/runner-kael.glb', 'miniSkate'],
-      ['nyx', './assets/models/runner-nyx.glb', 'miniSkate'],
-      ['tarek', './assets/models/runner-tarek.glb', 'miniCharacters'],
-      ['aegis09', './assets/models/runner-aegis.glb', 'miniCharacters'],
-      ['warden', './assets/models/warden-keeper.glb', 'graveyard']
     ];
 
     const staticPromises = specs.map(([key, url, opts]) =>
@@ -542,15 +650,7 @@ export class Renderer3D {
         .catch(() => {})
     );
 
-    const charPromises = charSpecs.map(([key, url, texKey]) =>
-      loadAnimatedGlbModel(gl, url)
-        .then((model) => {
-          this.charModels[key] = { model, texKey };
-        })
-        .catch(() => {})
-    );
-
-    this.assetsReadyPromise = Promise.allSettled([...staticPromises, ...charPromises]);
+    this.assetsReadyPromise = Promise.allSettled(staticPromises);
   }
 
   setThemeInfo({ perfMode, reducedMotion, accentRgb }) {
@@ -572,7 +672,122 @@ export class Renderer3D {
     this.canvas.height = Math.round(h * this.dpr);
     if (this.gl) {
       this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+      this._ensurePostBuffers(this.canvas.width, this.canvas.height);
     }
+  }
+
+  _createColorTarget(w, h, withDepth = false) {
+    const gl = this.gl;
+    const fbo = gl.createFramebuffer();
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+
+    let depth = null;
+    if (withDepth) {
+      depth = gl.createRenderbuffer();
+      gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+    }
+
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+    return { fbo, tex, depth, w, h, ok };
+  }
+
+  _disposeTarget(t) {
+    if (!t || !this.gl) return;
+    const gl = this.gl;
+    if (t.fbo) gl.deleteFramebuffer(t.fbo);
+    if (t.tex) gl.deleteTexture(t.tex);
+    if (t.depth) gl.deleteRenderbuffer(t.depth);
+  }
+
+  _ensurePostBuffers(w, h) {
+    if (!this.gl || w < 2 || h < 2) return;
+    if (this.postReady && this.postFboW === w && this.postFboH === h) return;
+    this._disposeTarget(this.sceneTarget);
+    this._disposeTarget(this.bloomTargetA);
+    this._disposeTarget(this.bloomTargetB);
+
+    const bw = Math.max(64, Math.floor(w / 4));
+    const bh = Math.max(64, Math.floor(h / 4));
+    this.sceneTarget = this._createColorTarget(w, h, true);
+    this.bloomTargetA = this._createColorTarget(bw, bh, false);
+    this.bloomTargetB = this._createColorTarget(bw, bh, false);
+    this.postReady = Boolean(this.sceneTarget.ok && this.bloomTargetA.ok && this.bloomTargetB.ok);
+    this.postFboW = w;
+    this.postFboH = h;
+  }
+
+  _runBloomComposite(biome, feverActive) {
+    const gl = this.gl;
+    const bw = this.bloomTargetA.w;
+    const bh = this.bloomTargetA.h;
+
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.skyQuadBuf);
+
+    // 1. Extract bright highlights into bloomTargetA
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.bloomTargetA.fbo);
+    gl.viewport(0, 0, bw, bh);
+    gl.useProgram(this.bloomExtractProg);
+    gl.enableVertexAttribArray(this.bloomExtractLoc.aPos);
+    gl.vertexAttribPointer(this.bloomExtractLoc.aPos, 2, gl.FLOAT, false, 0, 0);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.sceneTarget.tex);
+    gl.uniform1i(this.bloomExtractLoc.uTex, 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.disableVertexAttribArray(this.bloomExtractLoc.aPos);
+
+    // 2. Horizontal Gaussian blur -> bloomTargetB
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.bloomTargetB.fbo);
+    gl.useProgram(this.bloomBlurProg);
+    gl.enableVertexAttribArray(this.bloomBlurLoc.aPos);
+    gl.vertexAttribPointer(this.bloomBlurLoc.aPos, 2, gl.FLOAT, false, 0, 0);
+    gl.bindTexture(gl.TEXTURE_2D, this.bloomTargetA.tex);
+    gl.uniform1i(this.bloomBlurLoc.uTex, 0);
+    gl.uniform2f(this.bloomBlurLoc.uStep, 1.35 / bw, 0.0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    // 3. Vertical Gaussian blur -> bloomTargetA
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.bloomTargetA.fbo);
+    gl.bindTexture(gl.TEXTURE_2D, this.bloomTargetB.tex);
+    gl.uniform2f(this.bloomBlurLoc.uStep, 0.0, 1.35 / bh);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.disableVertexAttribArray(this.bloomBlurLoc.aPos);
+
+    // 4. Final composite -> screen
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.useProgram(this.postCompositeProg);
+    gl.enableVertexAttribArray(this.postCompositeLoc.aPos);
+    gl.vertexAttribPointer(this.postCompositeLoc.aPos, 2, gl.FLOAT, false, 0, 0);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.sceneTarget.tex);
+    gl.uniform1i(this.postCompositeLoc.uScene, 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.bloomTargetA.tex);
+    gl.uniform1i(this.postCompositeLoc.uBloom, 1);
+    const baseBloom = biome.id === 'cyber_sanctum' || biome.hasCeiling ? 0.52 : 0.36;
+    gl.uniform1f(this.postCompositeLoc.uBloomStrength, feverActive ? baseBloom + 0.16 : baseBloom);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.disableVertexAttribArray(this.postCompositeLoc.aPos);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.depthMask(true);
+    gl.enable(gl.DEPTH_TEST);
   }
 
   spawnParticles(x, y, z, color, count = 10, spread = 2.5, life = 0.45, size = 14) {
@@ -606,8 +821,63 @@ export class Renderer3D {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.z += p.vz * dt;
-      p.vy -= 9.5 * dt;
+      p.vy -= (p.gravity ?? 9.5) * dt;
     }
+  }
+
+  _spawnAmbientMotes(scene, dt) {
+    if (this.perfMode === 'low' || this.reducedMotion) return;
+    if (this.particles.length >= this.maxParticles - 24) return;
+    this._ambientTimer = (this._ambientTimer || 0) + dt;
+    const interval = scene.state === 'menu' ? 0.16 : 0.10;
+    if (this._ambientTimer < interval) return;
+    this._ambientTimer = 0;
+
+    const biomeId = scene.biome?.id || 'jungle_metro';
+    const isMenu = scene.state === 'menu';
+    const zMin = isMenu ? -12 : -36;
+    const zMax = isMenu ? 2.5 : -2;
+    const z = zMin + Math.random() * (zMax - zMin);
+    const x = (Math.random() - 0.5) * 9.6;
+    const y = 0.6 + Math.random() * 5.2;
+
+    let color = [1.0, 0.90, 0.55];
+    let vy = 0.35 + Math.random() * 0.45;
+    let vz = isMenu ? 0.2 : 7.5 + (scene.speedRatio || 0) * 8.0;
+    let size = 3.2 + Math.random() * 2.8;
+    let life = 1.4 + Math.random() * 0.9;
+
+    if (biomeId === 'catacomb_tunnel') {
+      color = [1.0, 0.48, 0.14];
+      vy = 0.85 + Math.random() * 0.9;
+      size = 3.6 + Math.random() * 3.0;
+    } else if (biomeId === 'sky_viaduct') {
+      color = [1.0, 0.78, 0.88];
+      vy = 0.2 + Math.random() * 0.4;
+      size = 3.0 + Math.random() * 2.6;
+    } else if (biomeId === 'cyber_sanctum') {
+      color = [
+        clamp(this.activeAccentColor[0] * 1.15, 0.2, 1.0),
+        clamp(this.activeAccentColor[1] * 1.15, 0.2, 1.0),
+        clamp(this.activeAccentColor[2] * 1.15, 0.2, 1.0)
+      ];
+      vy = 0.9 + Math.random() * 0.8;
+      size = 3.4 + Math.random() * 2.8;
+    }
+
+    this.particles.push({
+      x,
+      y,
+      z,
+      vx: (Math.random() - 0.5) * 0.7,
+      vy,
+      vz,
+      gravity: 0,
+      color,
+      life,
+      maxLife: life,
+      size
+    });
   }
 
   _bindMesh(mesh) {
@@ -743,6 +1013,7 @@ export class Renderer3D {
   }
 
   render(scene, dt) {
+    this._spawnAmbientMotes(scene, dt);
     this.updateParticles(dt);
 
     if (!this.isWebGL) {
@@ -764,6 +1035,10 @@ export class Renderer3D {
     lerpColor(this.activeStoneColor, this.activeStoneColor, biome.stoneColor, smooth);
     lerpColor(this.activeAccentColor, this.activeAccentColor, targetAccent, smooth);
 
+    const usePost = this.postReady && this.perfMode !== 'low';
+    gl.bindFramebuffer(gl.FRAMEBUFFER, usePost ? this.sceneTarget.fbo : null);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.depthMask(true);
     gl.clearColor(this.activeFogColor[0], this.activeFogColor[1], this.activeFogColor[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
@@ -873,20 +1148,24 @@ export class Renderer3D {
     gl.uniform1f(this.worldLoc.uCurveY, curveY);
     gl.uniform3fv(this.worldLoc.uFogColor, this.activeFogColor);
     gl.uniform3fv(this.worldLoc.uSkyZenith, this.activeSkyZenith);
-    gl.uniform1f(this.worldLoc.uTorchIntensity, biome.hasCeiling ? 0.55 : 0.14);
+    const torchPulse = 1.0 + Math.sin(scene.time * 11.0) * 0.08 + Math.sin(scene.time * 19.3) * 0.04;
+    gl.uniform1f(this.worldLoc.uTorchIntensity, (biome.hasCeiling ? 0.62 : 0.16) * torchPulse);
     gl.uniform1f(this.worldLoc.uFogNear, 46.0);
     gl.uniform1f(this.worldLoc.uFogFar, 134.0);
     gl.uniform3f(this.worldLoc.uCameraPos, camX, camY, camZ);
     gl.uniform3fv(this.worldLoc.uRimColor, this.activeSunColor);
 
+    const feverPulse = scene.relicFeverTimer > 0 ? 0.85 + Math.sin(scene.time * 14) * 0.2 : 0;
     const auraCol =
-      scene.hoverboardTimer > 0
-        ? [0.48, 0.34, 0.12]
+      scene.relicFeverTimer > 0
+        ? [0.95 * feverPulse, 0.72 * feverPulse, 0.18 * feverPulse]
+        : scene.hoverboardTimer > 0
+        ? [0.54, 0.40, 0.15]
         : scene.jetpackTimer > 0
-        ? [0.65, 0.34, 0.1]
+        ? [0.76, 0.40, 0.12]
         : scene.magnetTimer > 0
-        ? [0.65, 0.2, 0.28]
-        : [0.28, 0.2, 0.1];
+        ? [0.72, 0.22, 0.34]
+        : [0.30, 0.22, 0.11];
     gl.uniform3f(this.worldLoc.uPointPos0, scene.player.x, scene.player.y + 1.4, 0.0);
     gl.uniform3fv(this.worldLoc.uPointCol0, auraCol);
 
@@ -972,30 +1251,34 @@ export class Renderer3D {
       gl.disable(gl.BLEND);
       gl.depthMask(true);
     }
+
+    if (usePost) {
+      this._runBloomComposite(biome, scene.relicFeverTimer > 0);
+    }
   }
 
   _draw3DRails(lx, cz, trackLen, railCol) {
     for (const offset of [-0.66, 0.66]) {
-      // Dark steel rail foot + brushed steel crown
+      // Dark iron rail foot + sleek narrow brushed-steel crown
       this._drawMesh(
         this.meshes.box,
         this.textures.solid,
-        lx + offset, 0.02, cz,
+        lx + offset, 0.018, cz,
         0, 0, 0,
-        0.15, 0.04, trackLen,
-        [0.18, 0.2, 0.24],
+        0.13, 0.036, trackLen,
+        [0.10, 0.11, 0.14],
         [0, 0, 0],
-        1, 1, 1, 0.3, 18, 0.08
+        1, 1, 1, 0.25, 18, 0.06
       );
       this._drawMesh(
         this.meshes.box,
         this.textures.solid,
-        lx + offset, 0.065, cz,
+        lx + offset, 0.056, cz,
         0, 0, 0,
-        0.09, 0.06, trackLen,
+        0.065, 0.052, trackLen,
         railCol,
-        [0.02, 0.02, 0.03],
-        1, 1, 1, 1.0, 64, 0.25
+        [0.01, 0.01, 0.015],
+        1, 1, 1, 1.0, 72, 0.30
       );
     }
   }
@@ -1003,42 +1286,52 @@ export class Renderer3D {
   _renderOffTrackScenery(chunk, cz, biome) {
     if (biome.hasCeiling) return;
 
-    // Continuous lateral ground terraces to eliminate empty gray void beside walls
+    // Continuous lateral ground terraces to eliminate empty void beside walls
     if (!biome.hasChasm) {
       const sideGroundTex = biome.id === 'cyber_sanctum' ? this.textures.cyberGrid : this.textures.templeStone;
+      const sideGroundCol = biome.id === 'cyber_sanctum' ? [0.16, 0.22, 0.30] : this.activeStoneColor;
       for (const side of [-1, 1]) {
-        this._drawMesh(this.meshes.box, sideGroundTex, side * 14.5, -0.55, cz, 0, 0, 0, 18.0, 1.0, 12.0, this.activeStoneColor, [0, 0, 0], 4, 3, 1, 0.05, 12, 0.04);
+        this._drawMesh(this.meshes.box, sideGroundTex, side * 14.5, -0.55, cz, 0, 0, 0, 18.0, 1.0, 12.0, sideGroundCol, [0, 0, 0], 4, 3, 1, 0.08, 16, 0.05);
       }
     }
 
     if (chunk.id % 2 !== 0) {
-      if (biome.id === 'jungle_metro' || biome.id === 'sky_viaduct') {
+      if (biome.id === 'jungle_metro') {
+        // Grounded temple colonnade & stepped pyramid silhouette along terraces
         for (const side of [-1, 1]) {
-          this._drawMesh(this.meshes.arch, this.textures.templeStone, side * 14.8, 3.2, cz, 0, Math.PI * 0.5, 0, 10.2, 4.8, 1.4, this.activeStoneColor, [0, 0, 0], 2, 0.5);
-          for (const pierZ of [-5.1, 5.1]) {
-            this._drawMesh(this.meshes.bevelBox, this.textures.templeStone, side * 14.8, 0.6, cz + pierZ, 0, 0, 0, 1.6, 9.2, 1.8, this.activeStoneColor, [0, 0, 0], 0.8, 2.4);
-          }
-          this._drawMesh(this.meshes.bevelBox, this.textures.templeStone, side * 16.8, 4.4, cz - 3.5, 0, 0, 0, 3.2, 9.2, 3.4, this.activeStoneColor, [0, 0, 0], 1, 2.6);
+          this._drawMesh(this.meshes.bevelBox, this.textures.templeStone, side * 15.2, 2.8, cz - 2.0, 0, 0, 0, 4.6, 6.2, 4.6, this.activeStoneColor, [0, 0, 0], 1.2, 1.8);
+          this._drawMesh(this.meshes.bevelBox, this.textures.templeStone, side * 15.2, 6.6, cz - 2.0, 0, 0, 0, 3.0, 2.0, 3.0, this.activeStoneColor, [0, 0, 0], 0.9, 0.6);
+          this._drawMesh(this.meshes.bevelBox, this.textures.solid, side * 15.2, 7.85, cz - 2.0, 0, 0, 0, 1.8, 0.55, 1.8, [0.92, 0.72, 0.28], [0.14, 0.09, 0.02], 1, 1, 1, 0.65, 36, 0.25);
+        }
+      } else if (biome.id === 'sky_viaduct') {
+        // Distant grounded twilight spires rising from the cloud sea below
+        for (const side of [-1, 1]) {
+          this._drawMesh(this.meshes.bevelBox, this.textures.templeStone, side * 15.5, -2.5, cz, 0, 0, 0, 2.8, 12.0, 2.8, [0.36, 0.32, 0.48], [0, 0, 0], 0.8, 3.0);
+          this._drawMesh(this.meshes.cone, this.textures.solid, side * 15.5, 4.6, cz, 0, 0, 0, 3.2, 2.4, 3.2, [0.24, 0.22, 0.36], [0, 0, 0], 1, 1, 1, 0.5, 32, 0.2);
+          this._drawMesh(this.meshes.box, this.textures.solid, side * 14.05, 1.8, cz, 0, 0, 0, 0.14, 1.6, 0.42, [1.0, 0.78, 0.36], [0.95, 0.66, 0.22]);
         }
       }
       return;
     }
 
     for (const side of [-1, 1]) {
-      const sx = side * 8.4;
+      const sx = side * 8.2;
       if (biome.id === 'jungle_metro') {
-        // Sculpted 3-segment curved dark-bark palm trunk (fronds rendered in sorted alpha-blend pass)
-        const barkCol = [0.36, 0.24, 0.14];
-        this._drawMesh(this.meshes.capsule, this.textures.solid, sx, 1.1, cz, 0, 0, side * 0.08, 0.44, 2.5, 0.44, barkCol);
-        this._drawMesh(this.meshes.capsule, this.textures.solid, sx - side * 0.24, 3.0, cz, 0, 0, side * 0.22, 0.36, 2.2, 0.36, barkCol);
-        this._drawMesh(this.meshes.capsule, this.textures.solid, sx - side * 0.62, 4.7, cz, 0, 0, side * 0.36, 0.28, 1.8, 0.28, barkCol);
+        // Tapered curved palm trunk
+        const barkCol = [0.32, 0.21, 0.12];
+        this._drawMesh(this.meshes.capsule, this.textures.solid, sx, 1.1, cz, 0, 0, side * 0.08, 0.40, 2.5, 0.40, barkCol);
+        this._drawMesh(this.meshes.capsule, this.textures.solid, sx - side * 0.24, 3.0, cz, 0, 0, side * 0.22, 0.32, 2.2, 0.32, barkCol);
+        this._drawMesh(this.meshes.capsule, this.textures.solid, sx - side * 0.62, 4.7, cz, 0, 0, side * 0.36, 0.24, 1.8, 0.24, barkCol);
 
-        // Tall stepped temple ruin tower rising clearly above walls
-        this._drawMesh(this.meshes.bevelBox, this.textures.templeStone, side * 12.6, 2.4, cz - 4, 0, 0, 0, 4.0, 6.8, 4.0, this.activeStoneColor, [0, 0, 0], 1.2, 1.8);
-        this._drawMesh(this.meshes.bevelBox, this.textures.templeStone, side * 12.6, 6.4, cz - 4, 0, 0, 0, 2.5, 2.4, 2.5, this.activeStoneColor, [0, 0, 0], 0.8, 0.7);
+        // Stepped ancient temple ruin tower with mossy cornice
+        this._drawMesh(this.meshes.bevelBox, this.textures.templeStone, side * 12.8, 2.4, cz - 4, 0, 0, 0, 4.2, 6.8, 4.2, this.activeStoneColor, [0, 0, 0], 1.2, 1.8);
+        this._drawMesh(this.meshes.bevelBox, this.textures.solid, side * 12.8, 5.95, cz - 4, 0, 0, 0, 4.5, 0.36, 4.5, [0.16, 0.46, 0.22], [0, 0, 0], 1, 1, 1, 0.12, 14, 0.08);
+        this._drawMesh(this.meshes.bevelBox, this.textures.templeStone, side * 12.8, 7.1, cz - 4, 0, 0, 0, 2.6, 2.2, 2.6, this.activeStoneColor, [0, 0, 0], 0.8, 0.7);
       } else if (biome.id === 'sky_viaduct') {
-        this._drawMesh(this.meshes.sphere, this.textures.solid, sx * 1.15, -4.6, cz, 0, 0, 0, 6.2, 2.2, 7.5, [0.92, 0.78, 0.88]);
-        this._drawMesh(this.meshes.bevelBox, this.textures.templeStone, sx, 2.4, cz, 0, 0, 0, 1.4, 6.5, 1.4, this.activeStoneColor, [0, 0, 0], 0.5, 2.2);
+        this._drawMesh(this.meshes.sphere, this.textures.solid, sx * 1.25, -4.8, cz, 0, 0, 0, 6.8, 2.2, 8.0, [0.84, 0.66, 0.80]);
+        this._drawMesh(this.meshes.bevelBox, this.textures.templeStone, sx, 1.6, cz, 0, 0, 0, 1.3, 5.6, 1.3, this.activeStoneColor, [0, 0, 0], 0.5, 2.0);
+        // Warm glowing twilight viaduct lantern atop outer pier
+        this._drawMesh(this.meshes.sphere, this.textures.solid, sx, 4.75, cz, 0, 0, 0, 0.55, 0.55, 0.55, [1.0, 0.84, 0.45], [0.95, 0.68, 0.22]);
       } else if (biome.id === 'cyber_sanctum') {
         if (this.extModels.cyberPillar && this.extTextures.spaceStation) {
           this._drawMesh(
@@ -1046,23 +1339,26 @@ export class Renderer3D {
             this.extTextures.spaceStation,
             sx, 0, cz,
             0, side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5, 0,
-            2.2, 8.4, 1.9,
-            [0.35, 0.42, 0.52],
+            2.2, 8.8, 1.9,
+            [0.24, 0.30, 0.40],
             [0, 0, 0],
-            1, 1, 1, 0.3, 28, 0.15
+            1, 1, 1, 0.45, 36, 0.24
           );
         } else {
-          this._drawMesh(this.meshes.bevelBox, this.textures.cyberGrid, sx, 2.8, cz, 0, 0, 0, 1.6, 8.2, 1.8, [0.14, 0.18, 0.24]);
+          this._drawMesh(this.meshes.bevelBox, this.textures.cyberGrid, sx, 3.0, cz, 0, 0, 0, 1.8, 8.8, 1.8, [0.16, 0.22, 0.30], [0, 0, 0], 1, 2, 1, 0.45, 36, 0.22);
         }
-        this._drawMesh(this.meshes.box, this.textures.solid, sx - side * 0.82, 3.4, cz, 0, 0, 0, 0.14, 5.5, 0.45, this.activeAccentColor, [this.activeAccentColor[0] * 0.7, this.activeAccentColor[1] * 0.7, this.activeAccentColor[2] * 0.7]);
+        // Bright glowing energy core strip on cyber monolith
+        this._drawMesh(this.meshes.box, this.textures.solid, sx - side * 0.86, 3.6, cz, 0, 0, 0, 0.14, 6.2, 0.42, this.activeAccentColor, [this.activeAccentColor[0] * 0.95, this.activeAccentColor[1] * 0.95, this.activeAccentColor[2] * 0.95]);
       }
     }
   }
 
   _renderWorldChunks(scene) {
     const biome = scene.biome;
-    const texGround = biome.id === 'cyber_sanctum' ? this.textures.cyberGrid : this.textures.track;
-    const texWall = biome.hasCeiling ? this.textures.tunnelStone : this.textures.templeStone;
+    const isCyber = biome.id === 'cyber_sanctum';
+    const texGround = isCyber ? this.textures.cyberGrid : this.textures.track;
+    const texWall = isCyber ? this.textures.cyberGrid : biome.hasCeiling ? this.textures.tunnelStone : this.textures.templeStone;
+    const wallCol = isCyber ? [0.68, 0.78, 0.90] : this.activeStoneColor;
     const trackLen = 12;
 
     for (let idx = 0; idx < scene.chunks.length; idx += 1) {
@@ -1108,12 +1404,26 @@ export class Renderer3D {
       for (const side of [-1, 1]) {
         if (scene.rearBranch && scene.rearBranch.side === side && chunk.id === scene.rearBranch.chunkId) continue;
         const wx = side * 4.95;
-        this._drawMesh(this.meshes.box, texWall, wx, wallY, cz, 0, 0, 0, 1.45, wallH, trackLen, this.activeStoneColor, [0, 0, 0], 1.6, biome.hasCeiling ? 2.4 : 0.95, 1, 0.08, 16, 0.05);
-        if (!biome.hasCeiling) {
-          this._drawMesh(this.meshes.bevelBox, texWall, wx - side * 0.1, wallH - 0.35, cz, 0, 0, 0, 1.75, 0.45, trackLen, this.activeStoneColor, [0, 0, 0], 2.2, 0.25);
+        this._drawMesh(this.meshes.box, texWall, wx, wallY, cz, 0, 0, 0, 1.45, wallH, trackLen, wallCol, [0, 0, 0], 1.6, biome.hasCeiling ? 2.4 : 0.95, 1, isCyber ? 0.35 : 0.10, isCyber ? 32 : 16, isCyber ? 0.16 : 0.06);
+        // Dark stone/metal plinth baseboard grounding walls into the track bed
+        this._drawMesh(this.meshes.bevelBox, this.textures.solid, wx - side * 0.62, 0.20, cz, 0, 0, 0, 0.32, 0.44, trackLen, isCyber ? [0.09, 0.12, 0.18] : [0.22, 0.19, 0.17], [0, 0, 0], 1, 1, 1, 0.25, 22, 0.08);
+        if (isCyber) {
+          // Glowing neon accent strip running continuously along cyber sanctum walls
+          this._drawMesh(this.meshes.box, this.textures.solid, wx - side * 0.74, 2.75, cz, 0, 0, 0, 0.06, 0.14, trackLen, this.activeAccentColor, [this.activeAccentColor[0] * 0.9, this.activeAccentColor[1] * 0.9, this.activeAccentColor[2] * 0.9]);
         }
-        this._drawMesh(this.meshes.box, texWall, wx, -5.8, cz, 0, 0, 0, 1.6, 10.0, 2.2, this.activeStoneColor, [0, 0, 0], 0.6, 2.5);
-        this._drawMesh(this.meshes.bevelBox, texWall, wx - side * 0.36, pillarY, cz, 0, 0, 0, 1.0, pillarH, 1.25, this.activeStoneColor, [0, 0, 0], 0.45, 2.2, 1, 0.14, 20, 0.1);
+        if (!biome.hasCeiling) {
+          const capCol = biome.id === 'jungle_metro' ? [0.20, 0.48, 0.24] : isCyber ? [0.14, 0.19, 0.28] : wallCol;
+          this._drawMesh(this.meshes.bevelBox, isCyber ? this.textures.solid : texWall, wx - side * 0.1, wallH - 0.35, cz, 0, 0, 0, 1.78, 0.46, trackLen, biome.id === 'jungle_metro' ? this.activeStoneColor : capCol, [0, 0, 0], 2.2, 0.25, 1, isCyber ? 0.42 : 0.12, isCyber ? 32 : 16, isCyber ? 0.18 : 0.06);
+          if (biome.id === 'jungle_metro') {
+            this._drawMesh(this.meshes.bevelBox, this.textures.solid, wx - side * 0.12, wallH - 0.08, cz, 0, 0, 0, 1.56, 0.14, trackLen * 0.96, capCol, [0, 0, 0], 1, 1, 1, 0.12, 14, 0.08);
+          }
+        }
+        this._drawMesh(this.meshes.box, texWall, wx, -5.8, cz, 0, 0, 0, 1.6, 10.0, 2.2, wallCol, [0, 0, 0], 0.6, 2.5);
+        this._drawMesh(this.meshes.bevelBox, texWall, wx - side * 0.36, pillarY, cz, 0, 0, 0, 1.04, pillarH, 1.28, wallCol, [0, 0, 0], 0.45, 2.2, 1, isCyber ? 0.38 : 0.16, 24, 0.12);
+        // Sculpted pillar capital
+        if (!biome.hasCeiling) {
+          this._drawMesh(this.meshes.bevelBox, this.textures.solid, wx - side * 0.36, pillarY + pillarH * 0.5 + 0.16, cz, 0, 0, 0, 1.26, 0.34, 1.48, isCyber ? [0.14, 0.18, 0.26] : [0.58, 0.48, 0.38], [0, 0, 0], 1, 1, 1, 0.3, 24, 0.14);
+        }
 
         // Sculpted dark wrought-iron bronze torch bracket + brazier bowl + ember glow & flame
         this._drawMesh(this.meshes.bevelBox, this.textures.solid, wx - side * 0.66, 2.96, cz, 0, 0, side * 0.35, 0.36, 0.14, 0.14, [0.16, 0.14, 0.13], [0, 0, 0], 1, 1, 1, 0.7, 36, 0.15);
@@ -1168,13 +1478,15 @@ export class Renderer3D {
       // Curved Archways + Golden Keystone (alpha-cutout hanging vines rendered in transparent pass)
       if (biome.hasCeiling) {
         this._drawMesh(this.meshes.arch, this.textures.tunnelStone, 0, 7.2, cz, 0, 0, 0, 11.4, 9.0, trackLen * 0.98, this.activeStoneColor, [0, 0, 0], 2, 1.2);
+        // Sculpted dark-stone vaulted structural rib arch every chunk for strong tunnel rhythm
+        this._drawMesh(this.meshes.arch, this.textures.solid, 0, 6.95, cz, 0, 0, 0, 10.75, 8.3, 0.72, [0.18, 0.16, 0.20], [0, 0, 0], 1, 1, 1, 0.32, 24, 0.14);
       } else if (chunk.id % 2 === 0) {
         if (biome.id === 'cyber_sanctum') {
-          this._drawMesh(this.meshes.arch, this.textures.cyberGrid, 0, 6.8, cz, 0, 0, 0, 11.6, 7.8, 1.1, this.activeStoneColor, [0, 0, 0], 2, 0.6);
-          this._drawMesh(this.meshes.arch, this.textures.solid, 0, 6.72, cz, 0, 0, 0, 11.1, 7.4, 0.42, this.activeAccentColor, [this.activeAccentColor[0] * 0.55, this.activeAccentColor[1] * 0.55, this.activeAccentColor[2] * 0.55], 1, 1, 1, 0.9, 48, 0.35);
+          this._drawMesh(this.meshes.arch, this.textures.cyberGrid, 0, 6.8, cz, 0, 0, 0, 11.6, 7.8, 1.1, [0.45, 0.56, 0.70], [0, 0, 0], 2, 0.6, 1, 0.45, 36, 0.25);
+          this._drawMesh(this.meshes.arch, this.textures.solid, 0, 6.72, cz, 0, 0, 0, 11.1, 7.4, 0.42, this.activeAccentColor, [this.activeAccentColor[0] * 0.95, this.activeAccentColor[1] * 0.95, this.activeAccentColor[2] * 0.95], 1, 1, 1, 0.9, 48, 0.35);
         } else {
           this._drawMesh(this.meshes.arch, this.textures.templeStone, 0, 6.8, cz, 0, 0, 0, 11.4, 7.6, 1.35, this.activeStoneColor, [0, 0, 0], 2.2, 0.6);
-          this._drawMesh(this.meshes.bevelBox, this.textures.templeStone, 0, 10.38, cz, 0, 0, 0, 1.45, 0.85, 1.5, [0.95, 0.76, 0.34], [0.08, 0.05, 0.01], 0.5, 0.4);
+          this._drawMesh(this.meshes.bevelBox, this.textures.templeStone, 0, 10.38, cz, 0, 0, 0, 1.45, 0.85, 1.5, [0.95, 0.76, 0.34], [0.10, 0.06, 0.01], 0.5, 0.4);
         }
       }
     }
@@ -1231,7 +1543,9 @@ export class Renderer3D {
         : this.textures.track
       : texGround;
     const tWall = targetBiome
-      ? targetBiome.hasCeiling
+      ? targetBiome.id === 'cyber_sanctum'
+        ? this.textures.cyberGrid
+        : targetBiome.hasCeiling
         ? this.textures.tunnelStone
         : this.textures.templeStone
       : texWall;
@@ -1314,21 +1628,44 @@ export class Renderer3D {
           }
         }
 
-        // Chamfered car body with world-bounded Z bevel (flush nose!)
-        this._drawMesh(this.meshes.trainBody, texSet.side, x, 0.25 + h * 0.5, obs.z, 0, 0, 0, w, h, len, [1, 1, 1], [0, 0, 0], Math.max(1, Math.round(len / 5)), 1, 1, 0.45, 36, 0.22);
-        this._drawMesh(this.meshes.bevelBox, this.textures.trainRoof, x, 2.98, obs.z, 0, 0, 0, w * 0.94, 0.16, len * 0.99, [1, 1, 1], [0, 0, 0], 1, 2, 1, 0.15, 22, 0.08);
+        // Chamfered car body with world-bounded Z bevel + sculpted 3D roof & nose trim
+        const noseZ = obs.z + len * 0.5;
+        this._drawMesh(this.meshes.trainBody, texSet.side, x, 0.25 + h * 0.5, obs.z, 0, 0, 0, w, h, len, [1, 1, 1], [0, 0, 0], Math.max(1, Math.round(len / 5)), 1, 1, 0.52, 42, 0.26);
+        // Sculpted dark lower undercarriage skirt
+        this._drawMesh(this.meshes.bevelBox, this.textures.solid, x, 0.34, obs.z, 0, 0, 0, w * 1.01, 0.28, len * 0.98, [0.10, 0.12, 0.16], [0, 0, 0], 1, 1, 1, 0.35, 24, 0.10);
+        // Rounded roof fairing + central pantograph rail + detailed AC pods
+        this._drawMesh(this.meshes.bevelBox, this.textures.trainRoof, x, 3.00, obs.z, 0, 0, 0, w * 0.92, 0.20, len * 0.99, [1, 1, 1], [0, 0, 0], 1, 2, 1, 0.28, 28, 0.12);
+        this._drawMesh(this.meshes.box, this.textures.solid, x, 3.12, obs.z, 0, 0, 0, 0.18, 0.06, len * 0.90, [0.22, 0.26, 0.32], [0, 0, 0], 1, 1, 1, 0.65, 36, 0.16);
         for (const acZ of [-len * 0.24, len * 0.24]) {
-          this._drawMesh(this.meshes.bevelBox, this.textures.solid, x, 3.12, obs.z + acZ, 0, 0, 0, 1.15, 0.18, 1.7, [0.32, 0.36, 0.42]);
+          this._drawMesh(this.meshes.bevelBox, this.textures.solid, x, 3.16, obs.z + acZ, 0, 0, 0, 1.24, 0.22, 1.85, [0.24, 0.28, 0.34], [0, 0, 0], 1, 1, 1, 0.45, 30, 0.14);
+          this._drawMesh(this.meshes.box, this.textures.solid, x, 3.28, obs.z + acZ, 0, 0, 0, 0.92, 0.03, 1.42, [0.10, 0.12, 0.16]);
         }
-        if (isExp) {
-          for (const s of [-w * 0.505, w * 0.505]) {
-            this._drawMesh(this.meshes.box, this.textures.solid, x + s, 1.35, obs.z, 0, 0, 0, 0.04, 0.14, len * 0.96, [0.98, 0.25, 0.22], [0.55, 0.1, 0.08]);
-          }
+        // Raised metallic/glowing side accent rails
+        const sideRailCol = isExp ? [1.0, 0.28, 0.22] : [0.82, 0.86, 0.92];
+        const sideRailEm = isExp ? [0.85, 0.18, 0.12] : [0.06, 0.06, 0.08];
+        for (const s of [-w * 0.506, w * 0.506]) {
+          this._drawMesh(this.meshes.box, this.textures.solid, x + s, 1.32, obs.z, 0, 0, 0, 0.05, 0.12, len * 0.97, sideRailCol, sideRailEm, 1, 1, 1, 0.85, 48, 0.25);
         }
 
-        // Front panel flush against car body nose
-        this._drawMesh(this.meshes.box, texSet.front, x, 0.25 + h * 0.5, obs.z + len * 0.5 + 0.008, 0, 0, 0, w * 0.96, h * 0.94, 0.04, [1, 1, 1], isExp ? [0.16, 0.08, 0.05] : [0.05, 0.05, 0.06], 1, 1, 1, 0.5, 40, 0.25);
-        this._drawMesh(this.meshes.bevelBox, this.textures.solid, x, 0.34, obs.z + len * 0.5 + 0.08, 0, 0, 0, w * 0.92, 0.26, isExp ? 0.32 : 0.2, isExp ? [0.22, 0.14, 0.14] : [0.16, 0.19, 0.24]);
+        // Front panel + 3D sculpted nose details (recessed windshield visor, glowing LED sign, 3D headlight pods, heavy bumper & coupler)
+        this._drawMesh(this.meshes.box, texSet.front, x, 0.25 + h * 0.5, noseZ + 0.008, 0, 0, 0, w * 0.96, h * 0.94, 0.04, [1, 1, 1], isExp ? [0.16, 0.08, 0.05] : [0.04, 0.04, 0.05], 1, 1, 1, 0.55, 44, 0.28);
+        // 3D overhanging roof brow / sun visor above windshield
+        this._drawMesh(this.meshes.bevelBox, this.textures.solid, x, 2.86, noseZ + 0.10, 0.18, 0, 0, w * 0.90, 0.16, 0.24, [0.14, 0.17, 0.22], [0, 0, 0], 1, 1, 1, 0.5, 36, 0.18);
+        // 3D glossy tinted windshield pane with dark frame
+        this._drawMesh(this.meshes.bevelBox, this.textures.solid, x, 2.02, noseZ + 0.055, -0.06, 0, 0, w * 0.78, 0.84, 0.07, [0.09, 0.16, 0.26], [0.03, 0.06, 0.10], 1, 1, 1, 1.0, 80, 0.42);
+        // 3D glowing destination LED bar
+        const ledCol = isExp ? [1.0, 0.34, 0.22] : [1.0, 0.84, 0.28];
+        this._drawMesh(this.meshes.box, this.textures.solid, x, 2.60, noseZ + 0.055, 0, 0, 0, 1.06, 0.16, 0.06, ledCol, [ledCol[0] * 0.95, ledCol[1] * 0.85, ledCol[2] * 0.45]);
+        // Twin 3D protruding chrome headlight housings & glowing lenses
+        const lampCol = isExp ? [1.0, 0.88, 0.55] : [1.0, 0.96, 0.82];
+        const lampEm = isExp ? [1.15, 0.85, 0.38] : [0.95, 0.88, 0.62];
+        for (const hx of [-0.62, 0.62]) {
+          this._drawMesh(this.meshes.cylinder, this.textures.solid, x + hx, 1.02, noseZ + 0.05, Math.PI * 0.5, 0, 0, 0.36, 0.11, 0.36, [0.22, 0.26, 0.32], [0, 0, 0], 1, 1, 1, 0.85, 48, 0.25);
+          this._drawMesh(this.meshes.sphere, this.textures.solid, x + hx, 1.02, noseZ + 0.095, 0, 0, 0, 0.27, 0.27, 0.12, lampCol, lampEm, 1, 1, 1, 1.0, 64, 0.35);
+        }
+        // Heavy 3D front bumper & steel coupler
+        this._drawMesh(this.meshes.bevelBox, this.textures.solid, x, 0.36, noseZ + 0.12, 0, 0, 0, w * 0.94, 0.28, isExp ? 0.38 : 0.26, isExp ? [0.24, 0.12, 0.14] : [0.14, 0.17, 0.22], [0, 0, 0], 1, 1, 1, 0.5, 32, 0.18);
+        this._drawMesh(this.meshes.bevelBox, this.textures.solid, x, 0.24, noseZ + 0.26, 0, 0, 0, 0.44, 0.18, 0.24, [0.28, 0.32, 0.38], [0, 0, 0], 1, 1, 1, 0.7, 36, 0.2);
       } else if (obs.kind === 'ramp') {
         const len = obs.length || 5.0;
         const h = 2.85;
@@ -1367,17 +1704,19 @@ export class Renderer3D {
       const rot = scene.time * 3.4 + item.z * 0.25;
 
       if (item.kind === 'coin') {
+        const gleam = 0.85 + Math.sin(scene.time * 6.5 + item.z * 0.55) * 0.25;
         if (this.extModels.coinGold && this.extTextures.platformer) {
-          this._drawMesh(this.extModels.coinGold, this.extTextures.platformer, item.x, item.y + bob, item.z, 0, rot, 0, 0.62, 0.62, 0.62, [1.08, 0.98, 0.75], [0.22, 0.14, 0.02], 1, 1, 1, 0.95, 52, 0.30);
+          this._drawMesh(this.extModels.coinGold, this.extTextures.platformer, item.x, item.y + bob, item.z, 0, rot, 0, 0.62, 0.62, 0.62, [1.10, 0.99, 0.74], [0.26 * gleam, 0.17 * gleam, 0.03], 1, 1, 1, 1.0, 56, 0.36);
         } else {
-          this._drawMesh(this.meshes.torus, this.textures.solid, item.x, item.y + bob, item.z, Math.PI * 0.5, rot, 0, 0.5, 0.5, 0.5, [1.0, 0.82, 0.16], [0.28, 0.18, 0.02], 1, 1, 1, 1.0, 52, 0.32);
-          this._drawMesh(this.meshes.cylinder, this.textures.coinFace, item.x, item.y + bob, item.z, Math.PI * 0.5, rot, 0, 0.38, 0.09, 0.38, [1, 1, 1], [0.22, 0.14, 0.02], 1, 1, 1, 0.95, 48, 0.25);
+          this._drawMesh(this.meshes.torus, this.textures.solid, item.x, item.y + bob, item.z, Math.PI * 0.5, rot, 0, 0.5, 0.5, 0.5, [1.0, 0.84, 0.18], [0.32 * gleam, 0.20 * gleam, 0.03], 1, 1, 1, 1.0, 56, 0.36);
+          this._drawMesh(this.meshes.cylinder, this.textures.coinFace, item.x, item.y + bob, item.z, Math.PI * 0.5, rot, 0, 0.38, 0.09, 0.38, [1, 1, 1], [0.25 * gleam, 0.16 * gleam, 0.02], 1, 1, 1, 0.95, 52, 0.28);
         }
       } else if (item.kind === 'gem') {
+        const gleam = 0.85 + Math.sin(scene.time * 7.2 + item.z * 0.6) * 0.25;
         if (this.extModels.jewel && this.extTextures.platformer) {
-          this._drawMesh(this.extModels.jewel, this.extTextures.platformer, item.x, item.y + bob, item.z, 0.18, rot * 1.3, 0, 0.88, 1.05, 0.88, [0.45, 0.98, 1.0], [0.18, 0.58, 0.72], 1, 1, 1, 1.0, 64, 0.45);
+          this._drawMesh(this.extModels.jewel, this.extTextures.platformer, item.x, item.y + bob, item.z, 0.18, rot * 1.3, 0, 0.88, 1.05, 0.88, [0.45, 0.98, 1.0], [0.22 * gleam, 0.64 * gleam, 0.80 * gleam], 1, 1, 1, 1.0, 64, 0.52);
         } else {
-          this._drawMesh(this.meshes.octahedron, this.textures.solid, item.x, item.y + bob, item.z, 0.25, rot * 1.3, 0, 0.72, 0.98, 0.72, [0.24, 0.94, 0.98], [0.18, 0.65, 0.78], 1, 1, 1, 1.0, 64, 0.45);
+          this._drawMesh(this.meshes.octahedron, this.textures.solid, item.x, item.y + bob, item.z, 0.25, rot * 1.3, 0, 0.72, 0.98, 0.72, [0.24, 0.94, 0.98], [0.22 * gleam, 0.70 * gleam, 0.84 * gleam], 1, 1, 1, 1.0, 64, 0.52);
         }
       } else if (item.kind === 'magnet') {
         // U-shaped horseshoe magnet
@@ -2059,6 +2398,19 @@ export class Renderer3D {
 
     // 2. Soft Conical Headlight Beams, Torch Halos, Holo Pedestal Ring & 3D Shockwaves
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    if (scene.state === 'menu' && (!scene.shopPreview || scene.shopFocus !== 'boards')) {
+      const heroPulse = 0.88 + Math.sin(scene.time * 2.4) * 0.12;
+      this._drawMesh(
+        this.meshes.plane,
+        this.textures.torchGlow,
+        p.x, 0.105, 0,
+        0, 0, 0,
+        2.6 * heroPulse, 1, 2.6 * heroPulse,
+        this.activeSunColor,
+        [this.activeSunColor[0] * 0.28, this.activeSunColor[1] * 0.24, this.activeSunColor[2] * 0.12],
+        1, 1, 0.32, 0, 1, 0
+      );
+    }
     if (scene.state === 'menu' && (!scene.shopPreview || scene.shopFocus === 'boards')) {
       const board = scene.previewBoard || scene.board;
       const gCol = board.bonuses?.syncWithDfwsAccent ? this.dfwsAccent : board.glowColor;
@@ -2082,16 +2434,31 @@ export class Renderer3D {
       if (obs.kind !== 'express_train' || obs.z < -110 || obs.z > 16) continue;
       const x = obs.lane * LANE_WIDTH;
       const len = obs.length || 11.2;
+      const noseZ = obs.z + len * 0.5;
       this._drawMesh(
         this.meshes.plane,
         this.textures.headlightBeam,
-        x, 0.11, obs.z + len * 0.5 + 4.4,
+        x, 0.11, noseZ + 4.4,
         0, 0, 0,
         3.2, 1, 8.6,
         [1.0, 0.9, 0.68],
         [0.45, 0.36, 0.16],
-        1, 1, 0.78, 0, 1, 0
+        1, 1, 0.82, 0, 1, 0
       );
+      // Twin additive headlight lens flares on the express train front nose
+      const flarePulse = 0.92 + Math.sin(scene.time * 22 + obs.z) * 0.08;
+      for (const hx of [-0.60, 0.60]) {
+        this._drawMesh(
+          this.meshes.plane,
+          this.textures.torchGlow,
+          x + hx, 1.02, noseZ + 0.09,
+          Math.PI * 0.5, 0, 0,
+          1.35 * flarePulse, 1, 1.35 * flarePulse,
+          [1.0, 0.95, 0.80],
+          [0.55, 0.45, 0.22],
+          1, 1, 0.72, 0, 1, 0
+        );
+      }
     }
 
     if (scene.shockwaves) {

@@ -44,6 +44,11 @@ async function bootstrap() {
     dfws
   });
 
+  // Opt-in debug handle for local QA (?debug=1). Never exposed in normal play.
+  if (new URLSearchParams(window.location.search).has('debug')) {
+    window.__dfw = { engine, store, renderer, audio, ui };
+  }
+
   window.addEventListener('resize', () => renderer.resize());
 
   let lastTime = performance.now();
